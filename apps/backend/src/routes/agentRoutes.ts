@@ -64,6 +64,12 @@ router.post('/chat', verificarToken, async (req: AuthRequest, res: Response): Pr
   } catch (error) {
     console.error('Error en /agent/chat:', error);
     const message = error instanceof Error ? error.message : String(error);
+    const stack = error instanceof Error ? error.stack : undefined;
+
+    // Log detallado para debugging
+    if (stack) {
+      console.error('Stack trace:', stack);
+    }
 
     if (
       message === 'No hay proveedores de IA configurados' ||
@@ -75,7 +81,7 @@ router.post('/chat', verificarToken, async (req: AuthRequest, res: Response): Pr
       return;
     }
 
-    res.status(500).json({ error: 'Error interno del servidor' });
+    res.status(500).json({ error: 'Error interno del servidor', details: message });
   }
 });
 

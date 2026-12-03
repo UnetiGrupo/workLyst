@@ -4,7 +4,7 @@ import { ToolExecutor } from './tools/ToolExecutor';
 import { DescriptionImprover, MIN_DESCRIPTION_LENGTH } from './tools/DescriptionImprover';
 import { agentTools } from './tools/definitions';
 import { SYSTEM_PROMPT } from './prompts/system';
-import { buscarUsuarioPorId } from '../../../models/userModel';
+import { buscarUsuarioPorId } from '../../models/userModel';
 
 // Resultado del procesamiento de un mensaje del usuario
 export interface AgentChatResult {
@@ -26,9 +26,19 @@ export class AgentService {
   private descriptionImprover: DescriptionImprover;
 
   constructor() {
-    this.rotator = new ProviderRotator();
-    this.toolExecutor = new ToolExecutor();
-    this.descriptionImprover = new DescriptionImprover();
+    console.log('[AgentService] Inicializando...');
+    try {
+      this.rotator = new ProviderRotator();
+      console.log('[AgentService] ProviderRotator creado. Providers:', this.rotator['providers']?.length ?? 'desconocido');
+      this.toolExecutor = new ToolExecutor();
+      console.log('[AgentService] ToolExecutor creado');
+      this.descriptionImprover = new DescriptionImprover();
+      console.log('[AgentService] DescriptionImprover creado');
+      console.log('[AgentService] Inicialización completa');
+    } catch (error) {
+      console.error('[AgentService] Error en constructor:', error);
+      throw error;
+    }
   }
 
   // Procesa un mensaje del usuario y devuelve la respuesta final del agente.
@@ -37,9 +47,22 @@ export class AgentService {
     message: string,
     history: Message[] = []
   ): Promise<AgentChatResult> {
+    console.log('[AgentService] processMessage iniciado para userId:', userId);
+    console.log('[AgentService] Message:', message);
+
     // Obtener info del usuario para personalizar el system prompt
-    const user = await buscarUsuarioPorId(userId);
-    const userName = user?.usuario || 'Usuario';
+    let userName = 'Usuario';
+    try {
+      console.log('[AgentService] Buscando usuario por ID...');
+      const user = await buscarUsuarioPorId(userId);
+      console.log('[AgentService] Usuario encontrado:', user ? user.usuario : 'null');
+      if (user?.usuario) {
+        userName = user.usuario;
+      }
+    } catch (error) {
+      console.error('[AgentService] Error obteniendo nombre del usuario:', error);
+      // Continuar con el nombre por defecto si falla
+    }
     
     // System prompt dinámico con nombre del usuario
     const dynamicSystemPrompt = `${SYSTEM_PROMPT}\n\nEl usuario actual se llama "${userName}". Puedes referirte a él por su nombre cuando sea apropiado.`;
