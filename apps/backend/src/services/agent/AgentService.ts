@@ -4,6 +4,7 @@ import { ToolExecutor } from './tools/ToolExecutor';
 import { DescriptionImprover, MIN_DESCRIPTION_LENGTH } from './tools/DescriptionImprover';
 import { agentTools } from './tools/definitions';
 import { SYSTEM_PROMPT } from './prompts/system';
+import { buscarUsuarioPorId } from '../../../models/userModel';
 
 // Resultado del procesamiento de un mensaje del usuario
 export interface AgentChatResult {
@@ -14,6 +15,9 @@ export interface AgentChatResult {
 
 // Límite de iteraciones del loop de tool calls (configurable vía AGENT_MAX_ITERATIONS)
 const MAX_ITERATIONS = Number(process.env.AGENT_MAX_ITERATIONS || 5);
+
+// Tiempo máximo total de la petición en ms (configurable vía AGENT_TIMEOUT_MS)
+const TIMEOUT_MS = Number(process.env.AGENT_TIMEOUT_MS || 60000);
 
 // Orquestador del agente: loop de mensajes + tool calls.
 export class AgentService {
@@ -33,8 +37,15 @@ export class AgentService {
     message: string,
     history: Message[] = []
   ): Promise<AgentChatResult> {
+    // Obtener info del usuario para personalizar el system prompt
+    const user = await buscarUsuarioPorId(userId);
+    const userName = user?.usuario || 'Usuario';
+    
+    // System prompt dinámico con nombre del usuario
+    const dynamicSystemPrompt = `${SYSTEM_PROMPT}\n\nEl usuario actual se llama "${userName}". Puedes referirte a él por su nombre cuando sea apropiado.`;
+    
     const messages: Message[] = [
-      { role: 'system', content: SYSTEM_PROMPT },
+      { role: 'system', content: dynamicSystemPrompt },
       ...history,
       { role: 'user', content: message },
     ];
@@ -43,7 +54,14 @@ export class AgentService {
     // Reutiliza el proveedor elegido en iteraciones previas de la misma petición
     let preferredProvider: LLMProvider | undefined;
 
+    // Deadline global de la petición para no dejarla colgada indefinidamente
+    const deadline = Date.now() + TIMEOUT_MS;
+
     for (let iteration = 0; iteration < MAX_ITERATIONS; iteration++) {
+      if (Date.now() >= deadline) {
+        break; // Se agotó el tiempo disponible
+      }
+
       const { response, provider } = await this.rotator.chat(messages, agentTools, preferredProvider);
       preferredProvider = provider;
 
@@ -104,7 +122,7 @@ export class AgentService {
       }
     }
 
-    // Se alcanzó el límite de iteraciones sin respuesta final del modelo
+    // Se alcanzó el límite de iteraciones o de tiempo sin respuesta final del modelo
     return {
       reply: 'He alcanzado el límite de operaciones para esta petición. ¿Puedo ayudarte con algo más?',
       provider: preferredProvider?.name ?? 'none',

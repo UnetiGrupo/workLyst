@@ -52,6 +52,14 @@ export class ProviderRotator {
     return provider;
   }
 
+  // Marca un proveedor como fallido: avanza la rotación para evitarlo en la siguiente llamada.
+  recordFailure(providerName: string): void {
+    const index = this.providers.findIndex((p) => p.name === providerName);
+    if (index !== -1) {
+      this.nextIndex = (index + 1) % this.providers.length;
+    }
+  }
+
   // Ejecuta un chat probando primero el proveedor preferido (si se indica) y luego el resto en round-robin.
   // Devuelve el proveedor usado para poder reutilizarlo en iteraciones siguientes de la misma petición.
   async chat(

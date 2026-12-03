@@ -1,4 +1,4 @@
-import { createFileRoute, Navigate } from "@tanstack/react-router";
+import { createFileRoute, Navigate, Outlet, useMatches } from "@tanstack/react-router";
 import {
 	AlertTriangle,
 	FolderOpen,
@@ -131,6 +131,8 @@ function ListError({
 
 export function ProjectsView() {
 	const isGuest = useAuthStore((state) => state.status === "guest");
+	const matches = useMatches();
+	
 	const {
 		listStatus,
 		listError,
@@ -219,8 +221,19 @@ export function ProjectsView() {
 		openDeleteConfirm(project);
 	};
 
+	// Detectar si hay una ruta hija activa (como /projects/$projectId)
+	const hasChildRoute = matches.some(match => 
+		match.routeId !== '/projects' && 
+		match.routeId.startsWith('/projects/')
+	);
+
 	if (isGuest) {
 		return <Navigate to="/auth/signin" />;
+	}
+
+	// Si hay una ruta hija, solo renderizar el Outlet
+	if (hasChildRoute) {
+		return <Outlet />;
 	}
 
 	return (

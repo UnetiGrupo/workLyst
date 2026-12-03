@@ -67,6 +67,8 @@ router.post('/chat', verificarToken, async (req: AuthRequest, res: Response): Pr
 
     if (
       message === 'No hay proveedores de IA configurados' ||
+      message === 'No hay proveedores de IA disponibles en este momento' ||
+      message === 'Todos los proveedores de IA fallaron' ||
       message === 'No se pudo obtener respuesta del agente'
     ) {
       res.status(503).json({ error: 'No hay proveedores de IA disponibles en este momento' });

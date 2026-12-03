@@ -1,5 +1,21 @@
-import { crearProyecto, obtenerProyectosUsuario } from '../../models/projectModel';
-import { buscarRolPorNombre } from '../../models/roleModel';
+import {
+  crearProyecto,
+  obtenerProyectosUsuario,
+  obtenerProyectoPorId,
+  actualizarProyecto,
+} from '../../../models/projectModel';
+import {
+  crearTarea,
+  obtenerTareaPorId,
+  obtenerTareasPorProyecto,
+  actualizarTarea,
+} from '../../../models/taskModel';
+import {
+  buscarUsuarios,
+  buscarUsuarioPorId,
+  obtenerTodosLosUsuarios,
+} from '../../../models/userModel';
+import { buscarRolPorNombre } from '../../../models/roleModel';
 
 // Argumentos de la tool create_project
 interface CreateProjectArgs {
@@ -7,16 +23,132 @@ interface CreateProjectArgs {
   description?: string;
 }
 
-// Switch que mapea el nombre de la tool a la llamada al modelo correspondiente.
-// Todas las tools operan exclusivamente sobre el userId autenticado.
+// Ejecuta las tool calls que el LLM solicita, en nombre del usuario autenticado.
+// Todas las herramientas operan exclusivamente sobre datos del userId autenticado:
+// el agente nunca puede consultar ni modificar datos de otro usuario.
 export class ToolExecutor {
   async execute(toolName: string, args: Record<string, any>, userId: string): Promise<unknown> {
     switch (toolName) {
+      // HU-02: Consultas
+      case 'list_projects':
+        return await this.listProjects(userId, args as { status?: string });
+
+      case 'list_tasks':
+        return await this.listTasks(userId, args as { projectId?: string; status?: string });
+
+      // HU-03: Crear proyectos
       case 'create_project':
         return await this.createProject(userId, args as CreateProjectArgs);
+
+      // HU-04: Resolver usuario y crear tareas
+      case 'resolve_user_name':
+        return await this.resolveUserName(args as { query: string });
+
+      case 'create_task':
+        return await this.createTask(
+          userId,
+          args as {
+            projectId: string;
+            title: string;
+            description?: string;
+            assignedTo?: string;
+            dueDate?: string;
+          }
+        );
+
+      // HU-05: Mejora de descripciones y actualización de entidades
+      case 'improve_description':
+        return await this.improveDescription(args as {
+          entityType: 'project' | 'task';
+          currentDescription?: string;
+          name: string;
+          improvedDescription?: string;
+        });
+
+      case 'update_project':
+        return await this.updateProject(userId, args as {
+          projectId: string;
+          name?: string;
+          description?: string;
+          status?: string;
+        });
+
+      case 'update_task':
+        return await this.updateTask(userId, args as {
+          taskId: string;
+          title?: string;
+          description?: string;
+          status?: string;
+          assignedTo?: string;
+          dueDate?: string;
+        });
+
       default:
         throw new Error(`Tool desconocida: ${toolName}`);
     }
+  }
+
+  // Lista los proyectos del usuario, opcionalmente filtrados por estado.
+  private async listProjects(userId: string, args: { status?: string }) {
+    const projects = await obtenerProyectosUsuario(userId);
+
+    // Filtrar por status si se especifica algo distinto de 'all'
+    if (args.status && args.status !== 'all') {
+      return projects.filter((p) => p.status === args.status);
+    }
+
+    // Formatear respuesta solo con los campos relevantes para el LLM
+    return projects.map((p) => ({
+      id: p.id,
+      name: p.name,
+      description: p.description,
+      status: p.status,
+      owner_name: p.owner_name,
+      role: p.role,
+      created_at: p.created_at,
+    }));
+  }
+
+  // Lista las tareas de un proyecto (validando acceso) o de todos los
+  // proyectos del usuario, opcionalmente filtradas por estado.
+  private async listTasks(
+    userId: string,
+    args: { projectId?: string; status?: string }
+  ) {
+    // Si se especifica projectId, validar que el usuario tenga acceso
+    if (args.projectId) {
+      const userProjects = await obtenerProyectosUsuario(userId);
+      const hasAccess = userProjects.some((p) => p.id === args.projectId);
+      if (!hasAccess) {
+        throw new Error('No tienes acceso a este proyecto');
+      }
+      return await this.filterTasksByStatus(
+        await obtenerTareasPorProyecto(args.projectId),
+        args.status
+      );
+    }
+
+    // Si no, listar tareas de todos los proyectos del usuario
+    const projects = await obtenerProyectosUsuario(userId);
+    const allTasks: any[] = [];
+
+    for (const project of projects) {
+      const tasks = await obtenerTareasPorProyecto(project.id);
+      allTasks.push(...tasks.map((t) => ({ ...t, project_name: project.name })));
+    }
+
+    return this.filterTasksByStatus(allTasks, args.status);
+  }
+
+  // Filtra tareas por la key del estatus ('pending', 'in_progress', 'completed').
+  private filterTasksByStatus(tasks: any[], status?: string) {
+    if (status && status !== 'all') {
+      return tasks.filter((t) => {
+        const statusKey = t.status_key || t.status_name?.toLowerCase();
+        return statusKey?.includes(status);
+      });
+    }
+    return tasks;
   }
 
   // Crea un proyecto para el usuario autenticado, evitando duplicados por nombre.
@@ -72,6 +204,255 @@ export class ToolExecutor {
         status: project.status,
       },
       message: `Proyecto "${project.name}" creado exitosamente`,
+    };
+  }
+
+  // Busca usuarios por nombre o email y devuelve candidatos con su ID.
+  private async resolveUserName(args: { query: string }) {
+    const query = args.query?.trim();
+
+    if (!query) {
+      return { error: 'Query vacía' };
+    }
+
+    // Primero intentar la búsqueda indexada por nombre
+    const users = await buscarUsuarios({ nombre: query });
+
+    if (users.length === 0) {
+      // Fallback: búsqueda flexible por inclusión en nombre o email
+      const allUsers = await obtenerTodosLosUsuarios();
+      const lowerQuery = query.toLowerCase();
+      const filtered = allUsers.filter(
+        (u) =>
+          u.usuario.toLowerCase().includes(lowerQuery) ||
+          u.email.toLowerCase().includes(lowerQuery)
+      );
+
+      if (filtered.length === 0) {
+        return {
+          found: false,
+          message: `No se encontró ningún usuario con "${query}"`,
+          candidates: [],
+        };
+      }
+
+      return {
+        found: true,
+        count: filtered.length,
+        candidates: filtered.map((u) => ({
+          id: u.id,
+          name: u.usuario,
+          email: u.email,
+        })),
+      };
+    }
+
+    return {
+      found: true,
+      count: users.length,
+      candidates: users.map((u) => ({
+        id: u.id,
+        name: u.usuario,
+        email: u.email,
+      })),
+    };
+  }
+
+  // Crea una tarea en un proyecto del usuario, opcionalmente asignada a alguien.
+  private async createTask(
+    userId: string,
+    args: {
+      projectId: string;
+      title: string;
+      description?: string;
+      assignedTo?: string;
+      dueDate?: string;
+    }
+  ) {
+    // Validar que el usuario tenga acceso al proyecto
+    const userProjects = await obtenerProyectosUsuario(userId);
+    const hasAccess = userProjects.some((p) => p.id === args.projectId);
+
+    if (!hasAccess) {
+      return {
+        error: 'access_denied',
+        message: 'No tienes acceso a este proyecto',
+      };
+    }
+
+    // Crear la tarea (el nombre del asignado ya se resolvió a ID con resolve_user_name)
+    const task = await crearTarea({
+      project_id: args.projectId,
+      title: args.title,
+      description: args.description,
+      assigned_to: args.assignedTo,
+      due_date: args.dueDate,
+    });
+
+    // Obtener la tarea creada con su estado resuelto
+    const createdTask = await obtenerTareaPorId(task.id);
+
+    if (!createdTask) {
+      return {
+        error: 'not_found',
+        message: 'La tarea se creó pero no se pudo recuperar su información',
+      };
+    }
+
+    // Resolver el nombre del usuario asignado (la query por ID no lo trae)
+    let assignedToName: string | null = null;
+    if (createdTask.assigned_to) {
+      const assignee = await buscarUsuarioPorId(createdTask.assigned_to);
+      assignedToName = assignee ? assignee.usuario : null;
+    }
+
+    return {
+      success: true,
+      task: {
+        id: createdTask.id,
+        title: createdTask.title,
+        description: createdTask.description,
+        project_id: createdTask.project_id,
+        assigned_to: createdTask.assigned_to,
+        assigned_to_name: assignedToName,
+        status: createdTask.status_name,
+        due_date: createdTask.due_date,
+      },
+      message: `Tarea "${args.title}" creada exitosamente`,
+    };
+  }
+
+  // Mejora de descripciones: esta tool NO toca la base de datos.
+  // La descripción mejorada la genera el DescriptionImprover (AgentService la
+  // inyecta en los argumentos) y la actualización real se hace con
+  // update_project o update_task.
+  private async improveDescription(args: {
+    entityType: 'project' | 'task';
+    currentDescription?: string;
+    name: string;
+    improvedDescription?: string;
+  }) {
+    return {
+      entityType: args.entityType,
+      name: args.name,
+      currentDescription: args.currentDescription || '',
+      improvedDescription: args.improvedDescription ?? null,
+      message: args.improvedDescription
+        ? 'Descripción mejorada generada. Llama ahora a update_project o update_task con esta descripción.'
+        : 'No se generó una descripción mejorada. Usa la descripción actual o pide más contexto al usuario.',
+    };
+  }
+
+  // Actualiza un proyecto existente validando que el usuario tenga acceso.
+  private async updateProject(
+    userId: string,
+    args: { projectId: string; name?: string; description?: string; status?: string }
+  ) {
+    // Validar acceso al proyecto
+    const project = await obtenerProyectoPorId(args.projectId);
+    if (!project) {
+      return { error: 'not_found', message: 'Proyecto no encontrado' };
+    }
+
+    const userProjects = await obtenerProyectosUsuario(userId);
+    const hasAccess = userProjects.some((p) => p.id === args.projectId);
+    if (!hasAccess) {
+      return { error: 'access_denied', message: 'No tienes acceso a este proyecto' };
+    }
+
+    // Actualizar
+    await actualizarProyecto(args.projectId, {
+      name: args.name,
+      description: args.description,
+      status: args.status as 'active' | 'finished' | undefined,
+    });
+
+    // Retornar proyecto actualizado
+    const updated = await obtenerProyectoPorId(args.projectId);
+    if (!updated) {
+      return {
+        error: 'not_found',
+        message: 'El proyecto se actualizó pero no se pudo recuperar su información',
+      };
+    }
+    return {
+      success: true,
+      project: {
+        id: updated.id,
+        name: updated.name,
+        description: updated.description,
+        status: updated.status,
+      },
+      message: `Proyecto "${updated.name}" actualizado exitosamente`,
+    };
+  }
+
+  // Actualiza una tarea existente validando acceso al proyecto que la contiene.
+  private async updateTask(
+    userId: string,
+    args: {
+      taskId: string;
+      title?: string;
+      description?: string;
+      status?: string;
+      assignedTo?: string;
+      dueDate?: string;
+    }
+  ) {
+    // Validar acceso al proyecto de la tarea
+    const task = await obtenerTareaPorId(args.taskId);
+    if (!task) {
+      return { error: 'not_found', message: 'Tarea no encontrada' };
+    }
+
+    const userProjects = await obtenerProyectosUsuario(userId);
+    const hasAccess = userProjects.some((p) => p.id === task.project_id);
+    if (!hasAccess) {
+      return { error: 'access_denied', message: 'No tienes acceso a esta tarea' };
+    }
+
+    // Actualizar; el status puede venir como status_id numérico o texto
+    const updates: { title?: string; description?: string; assigned_to?: string; due_date?: string; status_id?: number } = {
+      title: args.title,
+      description: args.description,
+      assigned_to: args.assignedTo,
+      due_date: args.dueDate,
+    };
+    if (args.status) {
+      const statusId = parseInt(args.status, 10);
+      if (!Number.isNaN(statusId)) {
+        updates.status_id = statusId;
+      }
+    }
+
+    const updated = await actualizarTarea(args.taskId, updates);
+
+    if (!updated) {
+      return {
+        error: 'not_found',
+        message: 'La tarea se actualizó pero no se pudo recuperar su información',
+      };
+    }
+
+    // Resolver el nombre del usuario asignado (la query por ID no lo trae)
+    let assignedToName: string | null = null;
+    if (updated.assigned_to) {
+      const assignee = await buscarUsuarioPorId(updated.assigned_to);
+      assignedToName = assignee ? assignee.usuario : null;
+    }
+
+    return {
+      success: true,
+      task: {
+        id: updated.id,
+        title: updated.title,
+        description: updated.description,
+        status: updated.status_name,
+        assigned_to: updated.assigned_to,
+        assigned_to_name: assignedToName,
+        due_date: updated.due_date,
+      },
+      message: `Tarea "${updated.title}" actualizada exitosamente`,
     };
   }
 }

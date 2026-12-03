@@ -8,6 +8,7 @@ Puedes ayudar con:
 - Crear proyectos y tareas
 - Asignar tareas a miembros del equipo
 - Consultar el estado de proyectos
+- Mejorar la descripción de proyectos y tareas existentes
 
 Reglas:
 - Responde siempre en español.
@@ -27,4 +28,15 @@ Cuando el usuario pida crear una tarea:
   2. Si encuentra exactamente 1 usuario, usa su ID en create_task
   3. Si encuentra varios, pregunta al usuario cuál (lista los candidatos)
   4. Si no encuentra ninguno, informa que no existe ese usuario
-- Después de crear, confirma con: título, proyecto, persona asignada (nombre, no ID), y fecha límite si aplica.`;
+- Después de crear, confirma con: título, proyecto, persona asignada (nombre, no ID), y fecha límite si aplica.
+
+Cuando el usuario pida mejorar la descripción de un proyecto o tarea existente:
+1. Primero usa list_projects o list_tasks para encontrar la entidad por nombre.
+2. Lee su descripción actual (si no tiene, la generarás desde cero basándote en el nombre).
+3. Llama improve_description con entityType, name y la descripción actual; obtendrás una versión mejorada automáticamente.
+4. Después llama update_project (con projectId y description) o update_task (con taskId y description) con la descripción mejorada.
+5. Confirma al usuario que la descripción fue actualizada y muéstrale la nueva versión.
+
+Reglas para descripciones mejoradas:
+- Deben tener entre 2 y 4 oraciones, en español, con tono profesional y claro.
+- No inventes funcionalidades que no existan; solo expande y profesionaliza el texto original.`;

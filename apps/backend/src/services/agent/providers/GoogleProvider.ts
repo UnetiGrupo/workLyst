@@ -1,5 +1,5 @@
 import { GoogleGenAI, Content, Part, FunctionDeclaration, Type, GenerateContentParameters, GenerateContentConfig, Tool } from '@google/genai';
-import { LLMProvider, Message, ToolDefinition, LLMResponse } from './types';
+import { LLMProvider, Message, ToolDefinition, LLMResponse, ToolCall } from './types';
 
 // Proveedor de Google Gemini usando el SDK oficial @google/genai.
 export class GoogleProvider implements LLMProvider {
