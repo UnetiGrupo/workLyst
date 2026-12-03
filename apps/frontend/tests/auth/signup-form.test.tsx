@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SignupForm } from "#/components/auth/signup-form";
 import { authService } from "#/lib/auth/auth-api";
-import { resetAuthMock } from "#/lib/auth/auth-mock";
 import { AuthError } from "#/lib/auth/types";
 import { SESSION_TOKEN_KEY, useAuthStore } from "#/stores/auth-store";
 
@@ -33,7 +32,6 @@ async function fillValidForm(user: ReturnType<typeof userEvent.setup>) {
 }
 
 beforeEach(() => {
-	resetAuthMock();
 	localStorage.clear();
 	useAuthStore.setState({ token: null, user: null, status: "guest" });
 });

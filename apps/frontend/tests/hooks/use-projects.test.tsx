@@ -1,12 +1,10 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
-import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
+import { afterEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import { useProjects } from "#/hooks/use-projects";
-import { todayString } from "#/lib/projects/project-filters";
 import type { ProjectsService } from "#/lib/projects/projects-api";
 import { type Project, ProjectsError } from "#/lib/projects/types";
-import { useAuthStore } from "#/stores/auth-store";
 
 // Doble del servicio inyectado en el hook: ninguna llamada toca el mock real.
 
@@ -14,31 +12,19 @@ type ServiceDouble = ProjectsService & {
 	list: Mock;
 	create: Mock;
 	update: Mock;
-	archive: Mock;
+	finish: Mock;
 	remove: Mock;
-	setFavorite: Mock;
 };
-
-function isoOffset(days: number): string {
-	const now = new Date();
-	return todayString(
-		new Date(now.getFullYear(), now.getMonth(), now.getDate() + days),
-	);
-}
 
 function makeProject(overrides: Partial<Project> = {}): Project {
 	return {
 		id: "p1",
-		name: "Proyecto uno",
-		description: "",
-		template: "kanban",
-		phase: "Sprint 1",
-		status: "activo",
-		progress: 0,
-		members: ["Ada Lovelace"],
-		favorite: false,
-		createdAt: isoOffset(-30),
-		dueDate: null,
+		nombre: "Proyecto uno",
+		descripcion: "",
+		estado: "active",
+		creadorId: "Ada Lovelace",
+		creadoEn: "2026-06-01",
+		actualizadoEn: "2026-06-01",
 		...overrides,
 	};
 }
@@ -48,9 +34,8 @@ function makeService(projects: Project[] = []): ServiceDouble {
 		list: vi.fn().mockResolvedValue(projects),
 		create: vi.fn(),
 		update: vi.fn(),
-		archive: vi.fn(),
+		finish: vi.fn(),
 		remove: vi.fn(),
-		setFavorite: vi.fn(),
 	};
 }
 
@@ -64,35 +49,9 @@ function deferred<T>() {
 	return { promise, resolve, reject };
 }
 
-const alfa = makeProject({
-	id: "a",
-	name: "Alfa",
-	favorite: true,
-	createdAt: isoOffset(-3),
-});
-const beta = makeProject({
-	id: "b",
-	name: "Beta",
-	template: "scrum",
-	status: "en riesgo",
-	createdAt: isoOffset(-40),
-	dueDate: isoOffset(2),
-});
-const gamma = makeProject({
-	id: "c",
-	name: "Gamma",
-	status: "completado",
-	createdAt: isoOffset(-40),
-	dueDate: isoOffset(2),
-});
-
-beforeEach(() => {
-	useAuthStore.setState({
-		token: "session-token",
-		user: { id: "u1", email: "ada@worklyst.com", nombre: "Ada Lovelace" },
-		status: "authenticated",
-	});
-});
+const alfa = makeProject({ id: "a", nombre: "Alfa", estado: "active" });
+const beta = makeProject({ id: "b", nombre: "Beta", estado: "active" });
+const gamma = makeProject({ id: "c", nombre: "Gamma", estado: "finished" });
 
 afterEach(() => {
 	vi.restoreAllMocks();
@@ -169,7 +128,7 @@ describe("useProjects load", () => {
 });
 
 describe("useProjects filters", () => {
-	it("filters visible projects while KPIs stay over the full list", async () => {
+	it("filters visible projects by search and status", async () => {
 		const service = makeService([alfa, beta, gamma]);
 		const { result } = renderHook(() => useProjects(service));
 		await waitFor(() => expect(result.current.listStatus).toBe("ready"));
@@ -179,35 +138,18 @@ describe("useProjects filters", () => {
 			"b",
 			"c",
 		]);
-		expect(result.current.kpis).toEqual({
-			total: 3,
-			activos: 1,
-			enRiesgo: 1,
-			vencenPronto: 1,
-			completados: 1,
-		});
 
 		act(() => result.current.setSearch("bet"));
 		expect(result.current.visibleProjects.map((project) => project.id)).toEqual([
 			"b",
 		]);
-		expect(result.current.kpis.total).toBe(3);
 
 		act(() => result.current.setSearch(""));
-		act(() => result.current.setChip("nuevos"));
+		act(() => result.current.setStatus("finished"));
 		expect(result.current.visibleProjects.map((project) => project.id)).toEqual([
-			"a",
+			"c",
 		]);
-
-		act(() => result.current.setChip("todos"));
-		act(() => result.current.setType("scrum"));
-		expect(result.current.visibleProjects.map((project) => project.id)).toEqual([
-			"b",
-		]);
-
-		act(() => result.current.setStatus("completado"));
-		expect(result.current.visibleProjects).toHaveLength(0);
-		expect(result.current.hasNoResults).toBe(true);
+		expect(result.current.hasNoResults).toBe(false);
 	});
 
 	it("counts active refinements and clears every filter", async () => {
@@ -218,20 +160,13 @@ describe("useProjects filters", () => {
 		expect(result.current.activeRefinementCount).toBe(0);
 
 		act(() => result.current.setSearch("Alfa"));
-		act(() => result.current.setChip("favoritos"));
-		act(() => result.current.setType("kanban"));
+		expect(result.current.activeRefinementCount).toBe(0);
+
+		act(() => result.current.setStatus("active"));
 		expect(result.current.activeRefinementCount).toBe(1);
 
-		act(() => result.current.setStatus("activo"));
-		expect(result.current.activeRefinementCount).toBe(2);
-
 		act(() => result.current.clearFilters());
-		expect(result.current.filters).toEqual({
-			search: "",
-			chip: "todos",
-			type: "todos",
-			status: "todos",
-		});
+		expect(result.current.filters).toEqual({ search: "", status: "todos" });
 		expect(result.current.activeRefinementCount).toBe(0);
 		expect(result.current.visibleProjects).toHaveLength(3);
 	});
@@ -271,8 +206,8 @@ describe("useProjects overlays", () => {
 		act(() => result.current.closeModal());
 		expect(result.current.modal).toBeNull();
 
-		act(() => result.current.openArchiveConfirm(alfa));
-		expect(result.current.confirm).toEqual({ action: "archive", project: alfa });
+		act(() => result.current.openFinishConfirm(alfa));
+		expect(result.current.confirm).toEqual({ action: "finish", project: alfa });
 		act(() => result.current.openDeleteConfirm(alfa));
 		expect(result.current.confirm).toEqual({ action: "delete", project: alfa });
 		act(() => result.current.closeConfirm());
@@ -282,8 +217,8 @@ describe("useProjects overlays", () => {
 
 describe("useProjects mutations", () => {
 	it("creates a project through the service and reflects the response", async () => {
-		const existing = makeProject({ id: "a", name: "Alfa" });
-		const created = makeProject({ id: "new", name: "Nuevo" });
+		const existing = makeProject({ id: "a", nombre: "Alfa" });
+		const created = makeProject({ id: "new", nombre: "Nuevo" });
 		const service = makeService([existing]);
 		service.create.mockResolvedValue(created);
 
@@ -293,36 +228,26 @@ describe("useProjects mutations", () => {
 		act(() => result.current.openCreateModal());
 		await act(async () => {
 			await result.current.submitForm({
-				name: "Nuevo",
-				description: "",
-				template: "kanban",
+				nombre: "Nuevo",
+				descripcion: "",
 			});
 		});
 
 		expect(service.create).toHaveBeenCalledWith({
-			name: "Nuevo",
-			description: "",
-			template: "kanban",
-			memberName: "Ada Lovelace",
+			nombre: "Nuevo",
+			descripcion: "",
 		});
 		expect(result.current.projects.map((project) => project.id)).toEqual([
 			"a",
 			"new",
 		]);
-		expect(result.current.kpis.total).toBe(2);
 		expect(result.current.modal).toBeNull();
 	});
 
-	it("edits a project and reflects the response", async () => {
-		const project = makeProject({ id: "a", name: "Alfa" });
-		const updated = {
-			...project,
-			name: "Alfa editada",
-			description: "Descripción nueva",
-			template: "scrum" as const,
-		};
+	it("edits a project and reflects the values locally", async () => {
+		const project = makeProject({ id: "a", nombre: "Alfa" });
 		const service = makeService([project]);
-		service.update.mockResolvedValue(updated);
+		service.update.mockResolvedValue(undefined);
 
 		const { result } = renderHook(() => useProjects(service));
 		await waitFor(() => expect(result.current.listStatus).toBe("ready"));
@@ -330,35 +255,38 @@ describe("useProjects mutations", () => {
 		act(() => result.current.openEditModal(project));
 		await act(async () => {
 			await result.current.submitForm({
-				name: "Alfa editada",
-				description: "Descripción nueva",
-				template: "scrum",
+				nombre: "Alfa editada",
+				descripcion: "Descripción nueva",
 			});
 		});
 
 		expect(service.update).toHaveBeenCalledWith("a", {
-			name: "Alfa editada",
-			description: "Descripción nueva",
-			template: "scrum",
+			nombre: "Alfa editada",
+			descripcion: "Descripción nueva",
 		});
-		expect(result.current.projects[0]).toEqual(updated);
+		expect(result.current.projects[0]).toEqual({
+			...project,
+			nombre: "Alfa editada",
+			descripcion: "Descripción nueva",
+		});
 	});
 
-	it("archives a project and removes it from the list", async () => {
-		const project = makeProject({ id: "a" });
+	it("finishes a project and marks it locally as finished", async () => {
+		const project = makeProject({ id: "a", estado: "active" });
 		const service = makeService([project]);
-		service.archive.mockResolvedValue(project);
+		service.finish.mockResolvedValue(undefined);
 
 		const { result } = renderHook(() => useProjects(service));
 		await waitFor(() => expect(result.current.listStatus).toBe("ready"));
 
-		act(() => result.current.openArchiveConfirm(project));
+		act(() => result.current.openFinishConfirm(project));
 		await act(async () => {
 			await result.current.confirmAction();
 		});
 
-		expect(service.archive).toHaveBeenCalledWith("a");
-		expect(result.current.projects).toHaveLength(0);
+		expect(service.finish).toHaveBeenCalledWith("a");
+		expect(result.current.projects).toHaveLength(1);
+		expect(result.current.projects[0].estado).toBe("finished");
 		expect(result.current.confirm).toBeNull();
 	});
 
@@ -379,76 +307,9 @@ describe("useProjects mutations", () => {
 		expect(result.current.projects).toHaveLength(0);
 		expect(result.current.confirm).toBeNull();
 	});
-
-	it("toggles the favorite using the service response", async () => {
-		const project = makeProject({ id: "a", favorite: false });
-		const service = makeService([project]);
-		service.setFavorite.mockResolvedValue({ ...project, favorite: true });
-
-		const { result } = renderHook(() => useProjects(service));
-		await waitFor(() => expect(result.current.listStatus).toBe("ready"));
-
-		await act(async () => {
-			await result.current.toggleFavorite(project);
-		});
-
-		expect(service.setFavorite).toHaveBeenCalledWith("a", true);
-		expect(result.current.projects[0].favorite).toBe(true);
-		expect(result.current.favoritePendingId).toBeNull();
-	});
 });
 
-describe("useProjects action errors and pending states", () => {
-	it("keeps the favorite unchanged and surfaces an error when it fails", async () => {
-		const project = makeProject({ id: "a", favorite: false });
-		const service = makeService([project]);
-		service.setFavorite.mockRejectedValue(
-			new ProjectsError(
-				"network",
-				"No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.",
-				0,
-			),
-		);
-
-		const { result } = renderHook(() => useProjects(service));
-		await waitFor(() => expect(result.current.listStatus).toBe("ready"));
-
-		await act(async () => {
-			await result.current.toggleFavorite(project);
-		});
-
-		expect(result.current.projects[0].favorite).toBe(false);
-		expect(result.current.actionError).toBe(
-			"No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.",
-		);
-
-		act(() => result.current.dismissActionError());
-		expect(result.current.actionError).toBeNull();
-	});
-
-	it("exposes a pending favorite while the request is in flight", async () => {
-		const project = makeProject({ id: "a" });
-		const service = makeService([project]);
-		const pending = deferred<Project>();
-		service.setFavorite.mockReturnValue(pending.promise);
-
-		const { result } = renderHook(() => useProjects(service));
-		await waitFor(() => expect(result.current.listStatus).toBe("ready"));
-
-		let request: Promise<void> | undefined;
-		act(() => {
-			request = result.current.toggleFavorite(project);
-		});
-		expect(result.current.favoritePendingId).toBe("a");
-
-		await act(async () => {
-			pending.resolve({ ...project, favorite: true });
-			await request;
-		});
-
-		expect(result.current.favoritePendingId).toBeNull();
-	});
-
+describe("useProjects form errors and pending states", () => {
 	it("keeps the modal open and shows the error when create fails", async () => {
 		const service = makeService();
 		service.create.mockRejectedValue(
@@ -464,11 +325,7 @@ describe("useProjects action errors and pending states", () => {
 
 		act(() => result.current.openCreateModal());
 		await act(async () => {
-			await result.current.submitForm({
-				name: "Nuevo",
-				description: "",
-				template: "kanban",
-			});
+			await result.current.submitForm({ nombre: "Nuevo", descripcion: "" });
 		});
 
 		expect(result.current.modal).not.toBeNull();
@@ -487,11 +344,7 @@ describe("useProjects action errors and pending states", () => {
 		act(() => result.current.openCreateModal());
 		let request: Promise<void> | undefined;
 		act(() => {
-			request = result.current.submitForm({
-				name: "Nuevo",
-				description: "",
-				template: "kanban",
-			});
+			request = result.current.submitForm({ nombre: "Nuevo", descripcion: "" });
 		});
 		expect(result.current.formPending).toBe(true);
 
@@ -503,17 +356,17 @@ describe("useProjects action errors and pending states", () => {
 		expect(result.current.formPending).toBe(false);
 	});
 
-	it("keeps the dialog open and shows the error when archive fails", async () => {
+	it("keeps the dialog open and shows the error when finish fails", async () => {
 		const project = makeProject({ id: "a" });
 		const service = makeService([project]);
-		service.archive.mockRejectedValue(
+		service.finish.mockRejectedValue(
 			new ProjectsError("not_found", "Proyecto no encontrado", 404),
 		);
 
 		const { result } = renderHook(() => useProjects(service));
 		await waitFor(() => expect(result.current.listStatus).toBe("ready"));
 
-		act(() => result.current.openArchiveConfirm(project));
+		act(() => result.current.openFinishConfirm(project));
 		await act(async () => {
 			await result.current.confirmAction();
 		});
@@ -521,18 +374,19 @@ describe("useProjects action errors and pending states", () => {
 		expect(result.current.confirm).not.toBeNull();
 		expect(result.current.confirmError).toBe("Proyecto no encontrado");
 		expect(result.current.confirmPending).toBe(false);
+		expect(result.current.projects[0].estado).toBe("active");
 	});
 
 	it("exposes a pending confirmation while the request is in flight", async () => {
 		const project = makeProject({ id: "a" });
 		const service = makeService([project]);
-		const pending = deferred<Project>();
-		service.archive.mockReturnValue(pending.promise);
+		const pending = deferred<void>();
+		service.finish.mockReturnValue(pending.promise);
 
 		const { result } = renderHook(() => useProjects(service));
 		await waitFor(() => expect(result.current.listStatus).toBe("ready"));
 
-		act(() => result.current.openArchiveConfirm(project));
+		act(() => result.current.openFinishConfirm(project));
 		let request: Promise<void> | undefined;
 		act(() => {
 			request = result.current.confirmAction();
@@ -540,36 +394,10 @@ describe("useProjects action errors and pending states", () => {
 		expect(result.current.confirmPending).toBe(true);
 
 		await act(async () => {
-			pending.resolve(project);
+			pending.resolve();
 			await request;
 		});
 
 		expect(result.current.confirmPending).toBe(false);
-	});
-});
-
-describe("useProjects member name", () => {
-	it("falls back to the session email when there is no name", async () => {
-		useAuthStore.setState({
-			user: { id: "u2", email: "restored@worklyst.com" },
-		});
-		const service = makeService();
-		service.create.mockResolvedValue(makeProject({ id: "new" }));
-
-		const { result } = renderHook(() => useProjects(service));
-		await waitFor(() => expect(result.current.listStatus).toBe("ready"));
-
-		act(() => result.current.openCreateModal());
-		await act(async () => {
-			await result.current.submitForm({
-				name: "Nuevo",
-				description: "",
-				template: "kanban",
-			});
-		});
-
-		expect(service.create).toHaveBeenCalledWith(
-			expect.objectContaining({ memberName: "restored@worklyst.com" }),
-		);
 	});
 });

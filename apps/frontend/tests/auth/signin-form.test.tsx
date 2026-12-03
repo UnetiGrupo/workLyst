@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SigninForm } from "#/components/auth/signin-form";
 import { authService } from "#/lib/auth/auth-api";
-import { resetAuthMock } from "#/lib/auth/auth-mock";
 import { AuthError } from "#/lib/auth/types";
 import { useAuthStore } from "#/stores/auth-store";
 
@@ -15,7 +14,6 @@ function submitButton(): HTMLButtonElement {
 }
 
 beforeEach(() => {
-	resetAuthMock();
 	localStorage.clear();
 	useAuthStore.setState({ token: null, user: null, status: "guest" });
 });

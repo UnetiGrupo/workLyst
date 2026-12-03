@@ -1,5 +1,4 @@
 import { api, toAuthError } from "#/lib/api";
-import { authMock } from "#/lib/auth/auth-mock";
 import type {
 	AuthUser,
 	Credentials,
@@ -74,10 +73,5 @@ export const authApi: AuthService = {
 	},
 };
 
-/** Único punto que conoce el modo; default `mock` salvo `api`/`real`. */
-export function getAuthService(): AuthService {
-	const mode = import.meta.env.VITE_API_MODE;
-	return mode === "api" || mode === "real" ? authApi : authMock;
-}
-
-export const authService: AuthService = getAuthService();
+/** Servicio de autenticación contra el backend real. */
+export const authService: AuthService = authApi;

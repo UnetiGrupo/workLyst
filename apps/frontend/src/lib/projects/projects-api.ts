@@ -1,68 +1,35 @@
-/** Contrato del servicio de proyectos, adaptador axios y fábrica por modo. */
+/** Contrato del servicio de proyectos y adaptador axios. */
 import { api } from "#/lib/api";
-import { projectsMock } from "#/lib/projects/projects-mock";
 import {
+	type BackendProject,
 	type CreateProjectInput,
 	type EditProjectInput,
 	type Project,
 	ProjectsError,
-	type ProjectTemplate,
 } from "#/lib/projects/types";
+
+/** Tipo re-exportado para consumidores del contrato. */
+export type { BackendProject } from "#/lib/projects/types";
 
 /** Operaciones de proyectos que consumen la vista y el hook. */
 export interface ProjectsService {
 	list(): Promise<Project[]>;
 	create(input: CreateProjectInput): Promise<Project>;
-	update(id: string, values: EditProjectInput): Promise<Project>;
-	archive(id: string): Promise<Project>;
+	update(id: string, values: EditProjectInput): Promise<void>;
+	finish(id: string): Promise<void>;
 	remove(id: string): Promise<void>;
-	setFavorite(id: string, favorite: boolean): Promise<Project>;
 }
 
-/** Miembro tal como viaja en el contrato REST. */
-export interface BackendMember {
-	id: string;
-	name: string;
-}
-
-/** Proyecto en formato del contrato REST (incluye `archived`). */
-export interface BackendProject {
-	id: string;
-	name: string;
-	description: string;
-	template: ProjectTemplate;
-	phase: string;
-	status: "activo" | "en_riesgo" | "completado";
-	progress: number;
-	favorite: boolean;
-	archived: boolean;
-	createdAt: string;
-	dueDate: string | null;
-	members: BackendMember[];
-}
-
-interface ProjectsListResponse {
-	projects: BackendProject[];
-}
-
-interface ProjectResponse {
-	project: BackendProject;
-}
-
-/** Traduce el contrato al modelo de UI; compartido con el adaptador mock. */
+/** Traduce el contrato al modelo de UI. */
 export function toUiProject(project: BackendProject): Project {
 	return {
 		id: project.id,
-		name: project.name,
-		description: project.description,
-		template: project.template,
-		phase: project.phase,
-		status: project.status === "en_riesgo" ? "en riesgo" : project.status,
-		progress: project.progress,
-		members: project.members.map((member) => member.name),
-		favorite: project.favorite,
-		createdAt: project.createdAt,
-		dueDate: project.dueDate,
+		nombre: project.nombre,
+		descripcion: project.descripcion,
+		estado: project.estado,
+		creadorId: project.creadorId,
+		creadoEn: project.creadoEn,
+		actualizadoEn: project.actualizadoEn,
 	};
 }
 
@@ -143,8 +110,9 @@ export function toProjectsError(error: unknown): ProjectsError {
 export const projectsApi: ProjectsService = {
 	async list(): Promise<Project[]> {
 		try {
-			const response = await api.get<ProjectsListResponse>("/api/projects");
-			return response.data.projects.map(toUiProject);
+			// El backend devuelve el array directo, sin envoltura.
+			const response = await api.get<BackendProject[]>("/api/projects");
+			return response.data.map(toUiProject);
 		} catch (error) {
 			throw toProjectsError(error);
 		}
@@ -152,37 +120,33 @@ export const projectsApi: ProjectsService = {
 
 	async create(input: CreateProjectInput): Promise<Project> {
 		try {
-			const response = await api.post<ProjectResponse>("/api/projects", {
-				name: input.name,
-				description: input.description,
-				template: input.template,
-				member: { name: input.memberName },
+			const response = await api.post<{
+				mensaje: string;
+				proyecto: BackendProject;
+			}>("/api/projects", {
+				nombre: input.nombre,
+				descripcion: input.descripcion,
 			});
-			return toUiProject(response.data.project);
+			return toUiProject(response.data.proyecto);
 		} catch (error) {
 			throw toProjectsError(error);
 		}
 	},
 
-	async update(id: string, values: EditProjectInput): Promise<Project> {
+	async update(id: string, values: EditProjectInput): Promise<void> {
 		try {
-			const response = await api.put<ProjectResponse>(`/api/projects/${id}`, {
-				name: values.name,
-				description: values.description,
-				template: values.template,
+			await api.put<{ mensaje: string }>(`/api/projects/${id}`, {
+				nombre: values.nombre,
+				descripcion: values.descripcion,
 			});
-			return toUiProject(response.data.project);
 		} catch (error) {
 			throw toProjectsError(error);
 		}
 	},
 
-	async archive(id: string): Promise<Project> {
+	async finish(id: string): Promise<void> {
 		try {
-			const response = await api.patch<ProjectResponse>(`/api/projects/${id}`, {
-				archived: true,
-			});
-			return toUiProject(response.data.project);
+			await api.patch<{ mensaje: string }>(`/api/projects/${id}/finish`);
 		} catch (error) {
 			throw toProjectsError(error);
 		}
@@ -190,28 +154,12 @@ export const projectsApi: ProjectsService = {
 
 	async remove(id: string): Promise<void> {
 		try {
-			await api.delete(`/api/projects/${id}`);
-		} catch (error) {
-			throw toProjectsError(error);
-		}
-	},
-
-	async setFavorite(id: string, favorite: boolean): Promise<Project> {
-		try {
-			const response = await api.patch<ProjectResponse>(`/api/projects/${id}`, {
-				favorite,
-			});
-			return toUiProject(response.data.project);
+			await api.delete<{ mensaje: string }>(`/api/projects/${id}`);
 		} catch (error) {
 			throw toProjectsError(error);
 		}
 	},
 };
 
-/** Único punto que conoce el modo; default `mock` salvo `api`/`real`. */
-export function getProjectsService(): ProjectsService {
-	const mode = import.meta.env.VITE_API_MODE;
-	return mode === "api" || mode === "real" ? projectsApi : projectsMock;
-}
-
-export const projectsService: ProjectsService = getProjectsService();
+/** Servicio de proyectos contra el backend real. */
+export const projectsService: ProjectsService = projectsApi;

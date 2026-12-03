@@ -2,12 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "#/lib/api";
 import {
 	type BackendProject,
-	getProjectsService,
 	projectsApi,
-	projectsService,
 	toUiProject,
 } from "#/lib/projects/projects-api";
-import { projectsMock } from "#/lib/projects/projects-mock";
 import { ProjectsError } from "#/lib/projects/types";
 
 // Adaptador real de proyectos y fábrica; se espía la instancia axios (sin red).
@@ -17,17 +14,13 @@ function backendProject(
 ): BackendProject {
 	return {
 		id: "p1",
-		name: "Proyecto base",
-		description: "Descripción base",
-		template: "kanban",
-		phase: "Planeación",
-		status: "activo",
-		progress: 0,
-		favorite: false,
-		archived: false,
-		createdAt: "2026-01-01",
-		dueDate: null,
-		members: [{ id: "u1", name: "Ada" }],
+		nombre: "Proyecto base",
+		descripcion: "Descripción base",
+		creadorId: "Ada Lovelace",
+		estado: "active",
+		creadoEn: "2026-01-01",
+		actualizadoEn: "2026-01-02",
+		rol: "owner",
 		...overrides,
 	};
 }
@@ -47,32 +40,31 @@ afterEach(() => {
 });
 
 describe("toUiProject", () => {
-	it("normalizes en_riesgo and flattens member names", () => {
-		const ui = toUiProject(
-			backendProject({
-				status: "en_riesgo",
-				members: [
-					{ id: "u1", name: "Ada" },
-					{ id: "u2", name: "Grace" },
-				],
-			}),
-		);
+	it("maps the contract fields to the UI model one to one", () => {
+		const ui = toUiProject(backendProject());
 
-		expect(ui.status).toBe("en riesgo");
-		expect(ui.members).toEqual(["Ada", "Grace"]);
+		expect(ui).toEqual({
+			id: "p1",
+			nombre: "Proyecto base",
+			descripcion: "Descripción base",
+			estado: "active",
+			creadorId: "Ada Lovelace",
+			creadoEn: "2026-01-01",
+			actualizadoEn: "2026-01-02",
+		});
 	});
 
-	it("drops the contract-only archived flag", () => {
-		const ui = toUiProject(backendProject({ archived: true }));
-		expect(ui).not.toHaveProperty("archived");
+	it("drops the contract-only rol field", () => {
+		const ui = toUiProject(backendProject({ rol: "member" }));
+		expect(ui).not.toHaveProperty("rol");
 	});
 });
 
 describe("projectsApi.list", () => {
-	it("GETs /api/projects and unwraps the `{ projects }` envelope", async () => {
-		const get = vi.spyOn(api, "get").mockResolvedValue({
-			data: { projects: [backendProject()] },
-		});
+	it("GETs /api/projects and maps the direct array (no envelope)", async () => {
+		const get = vi
+			.spyOn(api, "get")
+			.mockResolvedValue({ data: [backendProject()] });
 
 		const projects = await projectsApi.list();
 
@@ -95,80 +87,61 @@ describe("projectsApi.list", () => {
 });
 
 describe("projectsApi.create", () => {
-	it("POSTs the contract body with the initial member and unwraps `{ project }`", async () => {
+	it("POSTs `{ nombre, descripcion }` and unwraps `{ mensaje, proyecto }`", async () => {
 		const post = vi.spyOn(api, "post").mockResolvedValue({
-			data: { project: backendProject({ name: "Nuevo" }) },
+			data: { mensaje: "Proyecto creado", proyecto: backendProject() },
 		});
 
 		const project = await projectsApi.create({
-			name: "Nuevo",
-			description: "Descripción",
-			template: "scrum",
-			memberName: "Ada Lovelace",
+			nombre: "Nuevo",
+			descripcion: "Descripción",
 		});
 
 		expect(post).toHaveBeenCalledWith("/api/projects", {
-			name: "Nuevo",
-			description: "Descripción",
-			template: "scrum",
-			member: { name: "Ada Lovelace" },
+			nombre: "Nuevo",
+			descripcion: "Descripción",
 		});
-		expect(project).toMatchObject({ id: "p1", name: "Nuevo" });
+		expect(project).toMatchObject({ id: "p1", nombre: "Proyecto base" });
 	});
 });
 
 describe("projectsApi.update", () => {
-	it("PUTs the editable fields and unwraps `{ project }`", async () => {
-		const put = vi.spyOn(api, "put").mockResolvedValue({
-			data: { project: backendProject({ name: "Editado" }) },
-		});
+	it("PUTs the editable fields and resolves void on `{ mensaje }`", async () => {
+		const put = vi
+			.spyOn(api, "put")
+			.mockResolvedValue({ data: { mensaje: "Proyecto actualizado" } });
 
-		const project = await projectsApi.update("p1", {
-			name: "Editado",
-			description: "Nueva",
-			template: "kanban",
-		});
+		await expect(
+			projectsApi.update("p1", {
+				nombre: "Editado",
+				descripcion: "Nueva",
+			}),
+		).resolves.toBeUndefined();
 
 		expect(put).toHaveBeenCalledWith("/api/projects/p1", {
-			name: "Editado",
-			description: "Nueva",
-			template: "kanban",
+			nombre: "Editado",
+			descripcion: "Nueva",
 		});
-		expect(project).toMatchObject({ name: "Editado" });
 	});
 });
 
-describe("projectsApi.archive", () => {
-	it("PATCHes `{ archived: true }` and unwraps `{ project }`", async () => {
-		const patch = vi.spyOn(api, "patch").mockResolvedValue({
-			data: { project: backendProject({ archived: true }) },
-		});
+describe("projectsApi.finish", () => {
+	it("PATCHes the finish endpoint and resolves void on `{ mensaje }`", async () => {
+		const patch = vi
+			.spyOn(api, "patch")
+			.mockResolvedValue({ data: { mensaje: "Proyecto finalizado" } });
 
-		const project = await projectsApi.archive("p1");
+		await expect(projectsApi.finish("p1")).resolves.toBeUndefined();
 
-		expect(patch).toHaveBeenCalledWith("/api/projects/p1", { archived: true });
-		expect(project).toMatchObject({ id: "p1" });
-	});
-});
-
-describe("projectsApi.setFavorite", () => {
-	it("PATCHes `{ favorite }` and unwraps `{ project }`", async () => {
-		const patch = vi.spyOn(api, "patch").mockResolvedValue({
-			data: { project: backendProject({ favorite: true }) },
-		});
-
-		const project = await projectsApi.setFavorite("p1", true);
-
-		expect(patch).toHaveBeenCalledWith("/api/projects/p1", { favorite: true });
-		expect(project.favorite).toBe(true);
+		expect(patch).toHaveBeenCalledWith("/api/projects/p1/finish");
 	});
 });
 
 describe("projectsApi.remove", () => {
-	it("DELETEs and resolves void without a body (204)", async () => {
+	it("DELETEs and resolves void on `{ mensaje }`", async () => {
 		const del = vi
 			.spyOn(api, "delete")
-			.mockResolvedValue({ data: undefined, status: 204 });
+			.mockResolvedValue({ data: { mensaje: "Proyecto eliminado" } });
 
 		await expect(projectsApi.remove("p1")).resolves.toBeUndefined();
 		expect(del).toHaveBeenCalledWith("/api/projects/p1");
@@ -182,12 +155,7 @@ describe("projectsApi error translation", () => {
 		);
 
 		await expect(
-			projectsApi.create({
-				name: "",
-				description: "",
-				template: "kanban",
-				memberName: "Ada",
-			}),
+			projectsApi.create({ nombre: "", descripcion: "" }),
 		).rejects.toMatchObject({
 			code: "missing_name",
 			status: 400,
@@ -199,11 +167,7 @@ describe("projectsApi error translation", () => {
 		vi.spyOn(api, "put").mockRejectedValue(httpError(400));
 
 		await expect(
-			projectsApi.update("p1", {
-				name: "",
-				description: "",
-				template: "kanban",
-			}),
+			projectsApi.update("p1", { nombre: "", descripcion: "" }),
 		).rejects.toMatchObject({
 			code: "missing_name",
 			status: 400,
@@ -226,7 +190,7 @@ describe("projectsApi error translation", () => {
 	it("maps 404 without a backend message to the default Spanish message", async () => {
 		vi.spyOn(api, "patch").mockRejectedValue(httpError(404));
 
-		await expect(projectsApi.archive("missing")).rejects.toMatchObject({
+		await expect(projectsApi.finish("missing")).rejects.toMatchObject({
 			code: "not_found",
 			status: 404,
 			message: "Proyecto no encontrado",
@@ -279,30 +243,5 @@ describe("projectsApi error translation", () => {
 		vi.spyOn(api, "get").mockRejectedValue(original);
 
 		await expect(projectsApi.list()).rejects.toBe(original);
-	});
-});
-
-describe("getProjectsService", () => {
-	afterEach(() => {
-		vi.unstubAllEnvs();
-	});
-
-	it("returns the mock adapter for an unknown mode", () => {
-		vi.stubEnv("VITE_API_MODE", "otro");
-		expect(getProjectsService()).toBe(projectsMock);
-	});
-
-	it("returns the api adapter for 'api'", () => {
-		vi.stubEnv("VITE_API_MODE", "api");
-		expect(getProjectsService()).toBe(projectsApi);
-	});
-
-	it("returns the api adapter for 'real'", () => {
-		vi.stubEnv("VITE_API_MODE", "real");
-		expect(getProjectsService()).toBe(projectsApi);
-	});
-
-	it("defaults to the mock adapter when VITE_API_MODE is absent", () => {
-		expect(projectsService).toBe(projectsMock);
 	});
 });

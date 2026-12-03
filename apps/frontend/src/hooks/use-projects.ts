@@ -1,9 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-	countWorkspaceStats,
-	filterProjects,
-	todayString,
-} from "#/lib/projects/project-filters";
+import { filterProjects } from "#/lib/projects/project-filters";
 import { canSubmitProjectForm } from "#/lib/projects/project-form";
 import {
 	type ProjectsService,
@@ -12,14 +8,10 @@ import {
 } from "#/lib/projects/projects-api";
 import type {
 	Project,
-	ProjectChip,
 	ProjectFilters,
 	ProjectFormValues,
-	ProjectStatusFilter,
-	ProjectTypeFilter,
-	WorkspaceStats,
+	ProjectStatus,
 } from "#/lib/projects/types";
-import { useAuthStore } from "#/stores/auth-store";
 
 // Único punto de orquestación de la vista: carga, filtros, overlays y mutaciones.
 
@@ -31,7 +23,7 @@ export interface ProjectModalState {
 }
 
 export interface ProjectConfirmState {
-	action: "archive" | "delete";
+	action: "finish" | "delete";
 	project: Project;
 }
 
@@ -42,15 +34,12 @@ export interface UseProjectsResult {
 
 	projects: Project[];
 	visibleProjects: Project[];
-	kpis: WorkspaceStats;
 	isEmpty: boolean;
 	hasNoResults: boolean;
 
 	filters: ProjectFilters;
 	setSearch: (search: string) => void;
-	setChip: (chip: ProjectChip) => void;
-	setType: (type: ProjectTypeFilter) => void;
-	setStatus: (status: ProjectStatusFilter) => void;
+	setStatus: (status: ProjectFilters["status"]) => void;
 	activeRefinementCount: number;
 	clearFilters: () => void;
 
@@ -64,14 +53,9 @@ export interface UseProjectsResult {
 	closeModal: () => void;
 
 	confirm: ProjectConfirmState | null;
-	openArchiveConfirm: (project: Project) => void;
+	openFinishConfirm: (project: Project) => void;
 	openDeleteConfirm: (project: Project) => void;
 	closeConfirm: () => void;
-
-	favoritePendingId: string | null;
-	actionError: string | null;
-	dismissActionError: () => void;
-	toggleFavorite: (project: Project) => Promise<void>;
 
 	formPending: boolean;
 	formError: string | null;
@@ -84,17 +68,12 @@ export interface UseProjectsResult {
 
 const INITIAL_FILTERS: ProjectFilters = {
 	search: "",
-	chip: "todos",
-	type: "todos",
 	status: "todos",
 };
 
 export function useProjects(
 	service: ProjectsService = projectsService,
 ): UseProjectsResult {
-	const user = useAuthStore((state) => state.user);
-	const memberName = user?.nombre?.trim() || user?.email || "Invitado";
-
 	const [projects, setProjects] = useState<Project[]>([]);
 	const [listStatus, setListStatus] = useState<ProjectListStatus>("loading");
 	const [listError, setListError] = useState<string | null>(null);
@@ -105,10 +84,6 @@ export function useProjects(
 	const [modal, setModal] = useState<ProjectModalState | null>(null);
 	const [confirm, setConfirm] = useState<ProjectConfirmState | null>(null);
 
-	const [favoritePendingId, setFavoritePendingId] = useState<string | null>(
-		null,
-	);
-	const [actionError, setActionError] = useState<string | null>(null);
 	const [formPending, setFormPending] = useState(false);
 	const [formError, setFormError] = useState<string | null>(null);
 	const [confirmPending, setConfirmPending] = useState(false);
@@ -146,38 +121,23 @@ export function useProjects(
 		void load();
 	}, [load]);
 
-	const today = todayString(new Date());
 	const visibleProjects = useMemo(
-		() => filterProjects(projects, filters, today),
-		[projects, filters, today],
-	);
-	const kpis = useMemo(
-		() => countWorkspaceStats(projects, today),
-		[projects, today],
+		() => filterProjects(projects, filters),
+		[projects, filters],
 	);
 
 	const setSearch = useCallback(
 		(search: string) => setFilters((current) => ({ ...current, search })),
 		[],
 	);
-	const setChip = useCallback(
-		(chip: ProjectChip) => setFilters((current) => ({ ...current, chip })),
-		[],
-	);
-	const setType = useCallback(
-		(type: ProjectTypeFilter) =>
-			setFilters((current) => ({ ...current, type })),
-		[],
-	);
 	const setStatus = useCallback(
-		(status: ProjectStatusFilter) =>
+		(status: ProjectFilters["status"]) =>
 			setFilters((current) => ({ ...current, status })),
 		[],
 	);
 	const clearFilters = useCallback(() => setFilters(INITIAL_FILTERS), []);
 
-	const activeRefinementCount =
-		(filters.type === "todos" ? 0 : 1) + (filters.status === "todos" ? 0 : 1);
+	const activeRefinementCount = filters.status === "todos" ? 0 : 1;
 
 	const openDrawer = useCallback(() => setDrawerOpen(true), []);
 	const closeDrawer = useCallback(() => setDrawerOpen(false), []);
@@ -195,9 +155,9 @@ export function useProjects(
 		setFormError(null);
 	}, []);
 
-	const openArchiveConfirm = useCallback((project: Project) => {
+	const openFinishConfirm = useCallback((project: Project) => {
 		setConfirmError(null);
-		setConfirm({ action: "archive", project });
+		setConfirm({ action: "finish", project });
 	}, []);
 	const openDeleteConfirm = useCallback((project: Project) => {
 		setConfirmError(null);
@@ -208,31 +168,9 @@ export function useProjects(
 		setConfirmError(null);
 	}, []);
 
-	const toggleFavorite = useCallback(
-		async (project: Project) => {
-			setFavoritePendingId(project.id);
-			setActionError(null);
-			try {
-				const updated = await service.setFavorite(
-					project.id,
-					!project.favorite,
-				);
-				setProjects((current) =>
-					current.map((item) => (item.id === updated.id ? updated : item)),
-				);
-			} catch (error) {
-				setActionError(toProjectsError(error).message);
-			} finally {
-				setFavoritePendingId(null);
-			}
-		},
-		[service],
-	);
-	const dismissActionError = useCallback(() => setActionError(null), []);
-
 	const submitForm = useCallback(
 		async (values: ProjectFormValues) => {
-			if (!canSubmitProjectForm(values.name)) {
+			if (!canSubmitProjectForm(values.nombre)) {
 				return;
 			}
 			const target = modal;
@@ -240,20 +178,20 @@ export function useProjects(
 			setFormError(null);
 			try {
 				if (target?.mode === "edit" && target.project) {
-					const updated = await service.update(target.project.id, {
-						name: values.name,
-						description: values.description,
-						template: values.template,
+					// La edición solo devuelve `{ mensaje }`: se refleja en local.
+					await service.update(target.project.id, {
+						nombre: values.nombre,
+						descripcion: values.descripcion,
 					});
 					setProjects((current) =>
-						current.map((item) => (item.id === updated.id ? updated : item)),
+						current.map((item) =>
+							item.id === target.project?.id ? { ...item, ...values } : item,
+						),
 					);
 				} else {
 					const created = await service.create({
-						name: values.name,
-						description: values.description,
-						template: values.template,
-						memberName,
+						nombre: values.nombre,
+						descripcion: values.descripcion,
 					});
 					setProjects((current) => [...current, created]);
 				}
@@ -264,7 +202,7 @@ export function useProjects(
 				setFormPending(false);
 			}
 		},
-		[service, modal, memberName],
+		[service, modal],
 	);
 
 	const confirmAction = useCallback(async () => {
@@ -275,10 +213,16 @@ export function useProjects(
 		setConfirmPending(true);
 		setConfirmError(null);
 		try {
-			if (target.action === "archive") {
-				const archived = await service.archive(target.project.id);
+			if (target.action === "finish") {
+				await service.finish(target.project.id);
+				// La finalización solo devuelve `{ mensaje }`: estado en local.
+				const finishedEstado: ProjectStatus = "finished";
 				setProjects((current) =>
-					current.filter((item) => item.id !== archived.id),
+					current.map((item) =>
+						item.id === target.project.id
+							? { ...item, estado: finishedEstado }
+							: item,
+					),
 				);
 			} else {
 				await service.remove(target.project.id);
@@ -303,13 +247,10 @@ export function useProjects(
 		load,
 		projects,
 		visibleProjects,
-		kpis,
 		isEmpty,
 		hasNoResults,
 		filters,
 		setSearch,
-		setChip,
-		setType,
 		setStatus,
 		activeRefinementCount,
 		clearFilters,
@@ -321,13 +262,9 @@ export function useProjects(
 		openEditModal,
 		closeModal,
 		confirm,
-		openArchiveConfirm,
+		openFinishConfirm,
 		openDeleteConfirm,
 		closeConfirm,
-		favoritePendingId,
-		actionError,
-		dismissActionError,
-		toggleFavorite,
 		formPending,
 		formError,
 		submitForm,

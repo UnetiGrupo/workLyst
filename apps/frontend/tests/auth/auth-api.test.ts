@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "#/lib/api";
-import { authApi, authService, getAuthService } from "#/lib/auth/auth-api";
-import { authMock } from "#/lib/auth/auth-mock";
+import { authApi } from "#/lib/auth/auth-api";
 
 // Adaptador real y fábrica; se espía la instancia axios (sin red real).
 
@@ -114,30 +113,5 @@ describe("authApi.logout", () => {
 		await expect(authApi.logout("the-token")).rejects.toMatchObject({
 			code: "api_key",
 		});
-	});
-});
-
-describe("getAuthService", () => {
-	afterEach(() => {
-		vi.unstubAllEnvs();
-	});
-
-	it("returns the mock adapter for an unknown mode", () => {
-		vi.stubEnv("VITE_API_MODE", "otro");
-		expect(getAuthService()).toBe(authMock);
-	});
-
-	it("returns the api adapter for 'api'", () => {
-		vi.stubEnv("VITE_API_MODE", "api");
-		expect(getAuthService()).toBe(authApi);
-	});
-
-	it("returns the api adapter for 'real'", () => {
-		vi.stubEnv("VITE_API_MODE", "real");
-		expect(getAuthService()).toBe(authApi);
-	});
-
-	it("defaults to the mock adapter when VITE_API_MODE is absent", () => {
-		expect(authService).toBe(authMock);
 	});
 });

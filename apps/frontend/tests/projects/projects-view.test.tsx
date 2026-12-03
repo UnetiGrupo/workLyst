@@ -18,13 +18,88 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Header, HeaderActionsProvider } from "#/components/layout/header";
 import { projectsService } from "#/lib/projects/projects-api";
-import { resetProjectsMock } from "#/lib/projects/projects-mock";
+import { type Project, ProjectsError } from "#/lib/projects/types";
 import { ProjectsView } from "#/routes/projects";
 import { useAuthStore } from "#/stores/auth-store";
 
-// Integración de la vista con el adaptador mock real: sin dobles del servicio.
-// Temporizadores reales: la latencia del mock (300 ms) y el arranque del router
-// se resuelven con `findBy`/`waitFor`.
+// Integración de la vista: el servicio singleton se doble con `vi.spyOn`
+// sobre un seed en memoria (sin red y sin dependencia del entorno).
+
+/** Retardo artificial del listado para poder afirmar sobre el skeleton. */
+const LIST_LATENCY_MS = 100;
+
+function seedRecords(): Project[] {
+	return [
+		{
+			id: "p1",
+			nombre: "Rediseño del portal web",
+			descripcion: "Renovación de la interfaz pública y del área de clientes.",
+			estado: "active",
+			creadorId: "Ana Torres",
+			creadoEn: "2026-05-26",
+			actualizadoEn: "2026-06-13",
+		},
+		{
+			id: "p2",
+			nombre: "App móvil Worklyst",
+			descripcion: "Primera versión móvil para iOS y Android.",
+			estado: "active",
+			creadorId: "Ada Lovelace",
+			creadoEn: "2026-06-12",
+			actualizadoEn: "2026-06-12",
+		},
+		{
+			id: "p3",
+			nombre: "Migración de base de datos",
+			descripcion: "Traslado del esquema heredado al nuevo motor.",
+			estado: "active",
+			creadorId: "Sofía Ramírez",
+			creadoEn: "2026-05-01",
+			actualizadoEn: "2026-06-05",
+		},
+		{
+			id: "p4",
+			nombre: "Plataforma de cursos",
+			descripcion: "Módulo de formación con progreso por estudiante.",
+			estado: "active",
+			creadorId: "Marta Gómez",
+			creadoEn: "2026-05-16",
+			actualizadoEn: "2026-06-10",
+		},
+		{
+			id: "p5",
+			nombre: "Sitio de documentación",
+			descripcion: "Guías y referencia pública del producto.",
+			estado: "finished",
+			creadorId: "Pablo Ruiz",
+			creadoEn: "2026-03-27",
+			actualizadoEn: "2026-06-03",
+		},
+		{
+			id: "p6",
+			nombre: "Dashboard de analítica",
+			descripcion: "Panel interno con métricas de uso.",
+			estado: "finished",
+			creadorId: "Raúl Moreno",
+			creadoEn: "2026-02-16",
+			actualizadoEn: "2026-05-06",
+		},
+	];
+}
+
+let records: Project[];
+
+function requireRecord(id: string): Project {
+	const project = records.find((record) => record.id === id);
+	if (!project) {
+		throw new ProjectsError("not_found", "Proyecto no encontrado", 404);
+	}
+	return project;
+}
+
+function delay(ms: number): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 function SigninMarker() {
 	return <div>Iniciar sesión</div>;
@@ -76,7 +151,40 @@ function gridContainer(): HTMLElement {
 }
 
 beforeEach(() => {
-	resetProjectsMock();
+	// Seed en memoria por test: cada método del servicio opera sobre `records`.
+	records = seedRecords();
+
+	vi.spyOn(projectsService, "list").mockImplementation(async () => {
+		await delay(LIST_LATENCY_MS);
+		return records.map((record) => ({ ...record }));
+	});
+	vi.spyOn(projectsService, "create").mockImplementation(async (input) => {
+		const created: Project = {
+			id: `n${records.length + 1}`,
+			nombre: input.nombre,
+			descripcion: input.descripcion.length > 0 ? input.descripcion : null,
+			estado: "active",
+			creadorId: "Ada Lovelace",
+			creadoEn: "2026-06-15",
+			actualizadoEn: "2026-06-15",
+		};
+		records.push(created);
+		return created;
+	});
+	vi.spyOn(projectsService, "update").mockImplementation(async (id, values) => {
+		const target = requireRecord(id);
+		target.nombre = values.nombre;
+		target.descripcion =
+			values.descripcion.length > 0 ? values.descripcion : null;
+	});
+	vi.spyOn(projectsService, "finish").mockImplementation(async (id) => {
+		requireRecord(id).estado = "finished";
+	});
+	vi.spyOn(projectsService, "remove").mockImplementation(async (id) => {
+		requireRecord(id);
+		records = records.filter((record) => record.id !== id);
+	});
+
 	useAuthStore.setState({
 		token: "session-token",
 		user: { id: "u1", email: "ada@worklyst.com", nombre: "Ada Lovelace" },
@@ -104,7 +212,6 @@ describe("ProjectsView loading", () => {
 		renderProjectsView();
 
 		expect(await screen.findByLabelText("Cargando proyectos")).toBeTruthy();
-		expect(screen.getByLabelText("Cargando indicadores")).toBeTruthy();
 		expect(screen.queryByText("Aún no hay proyectos")).toBeNull();
 		expect(screen.queryByText("No se encontraron proyectos")).toBeNull();
 		expect(screen.queryByText("Rediseño del portal web")).toBeNull();
@@ -113,7 +220,6 @@ describe("ProjectsView loading", () => {
 
 		expect(screen.queryByLabelText("Cargando proyectos")).toBeNull();
 		expect(screen.getAllByRole("article")).toHaveLength(6);
-		expect(screen.getByText("de 6 proyectos totales")).toBeTruthy();
 	});
 });
 
@@ -140,28 +246,7 @@ describe("ProjectsView search and filters", () => {
 		expect(screen.getAllByRole("article")).toHaveLength(1);
 	});
 
-	it("keeps a single exclusive chip active and never deactivates it", async () => {
-		const user = userEvent.setup();
-		renderProjectsView();
-		await waitForGrid();
-
-		const favorites = screen.getByRole("button", { name: "Favoritos" });
-		await user.click(favorites);
-
-		expect(favorites.getAttribute("aria-pressed")).toBe("true");
-		expect(screen.getAllByRole("article")).toHaveLength(2);
-
-		await user.click(screen.getByRole("button", { name: "Favoritos" }));
-
-		expect(
-			screen
-				.getByRole("button", { name: "Favoritos" })
-				.getAttribute("aria-pressed"),
-		).toBe("true");
-		expect(screen.getAllByRole("article")).toHaveLength(2);
-	});
-
-	it("applies refinements live and shows the counter badge", async () => {
+	it("applies the status refinement live and shows the counter badge", async () => {
 		const user = userEvent.setup();
 		renderProjectsView();
 		await waitForGrid();
@@ -171,42 +256,38 @@ describe("ProjectsView search and filters", () => {
 		await user.click(screen.getByRole("button", { name: "Filtros" }));
 		const dialog = screen.getByRole("dialog", { name: "Filtros" });
 
-		await user.click(within(dialog).getByRole("radio", { name: "Scrum" }));
+		await user.click(within(dialog).getByRole("radio", { name: "Finalizado" }));
 
 		expect(screen.getByTestId("filters-badge").textContent).toBe("1");
-		expect(screen.getAllByRole("article")).toHaveLength(3);
+		expect(screen.getAllByRole("article")).toHaveLength(2);
 
-		await user.click(within(dialog).getByRole("radio", { name: "Completado" }));
+		await user.click(within(dialog).getByRole("radio", { name: "Activo" }));
 
-		expect(screen.getByTestId("filters-badge").textContent).toBe("2");
-		expect(screen.getAllByRole("article")).toHaveLength(1);
+		expect(screen.getByTestId("filters-badge").textContent).toBe("1");
+		expect(screen.getAllByRole("article")).toHaveLength(4);
 	});
 
-	it("combines search, chip and refinements and clears them all", async () => {
+	it("combines search and status and clears them all", async () => {
 		const user = userEvent.setup();
 		renderProjectsView();
 		await waitForGrid();
 
-		await user.click(screen.getByRole("button", { name: "En riesgo" }));
 		await user.click(screen.getByRole("button", { name: "Filtros" }));
 		const dialog = screen.getByRole("dialog", { name: "Filtros" });
-		await user.click(within(dialog).getByRole("radio", { name: "Scrum" }));
+		await user.click(within(dialog).getByRole("radio", { name: "Finalizado" }));
 		await user.type(
 			screen.getByPlaceholderText("Buscar proyectos..."),
-			"Plataforma",
+			"Dashboard",
 		);
 
 		expect(screen.getAllByRole("article")).toHaveLength(1);
-		expect(screen.getByText("Plataforma de cursos")).toBeTruthy();
+		expect(screen.getByText("Dashboard de analítica")).toBeTruthy();
 
 		await user.click(
 			within(dialog).getByRole("button", { name: "Limpiar filtros" }),
 		);
 
 		expect(screen.queryByTestId("filters-badge")).toBeNull();
-		expect(
-			screen.getByRole("button", { name: "Todos" }).getAttribute("aria-pressed"),
-		).toBe("true");
 		expect(screen.getAllByRole("article")).toHaveLength(6);
 	});
 });
@@ -237,7 +318,9 @@ describe("ProjectsView empty states", () => {
 
 	it("shows the empty-workspace state and opens the creation modal", async () => {
 		const seeded = await projectsService.list();
-		await Promise.all(seeded.map((project) => projectsService.remove(project.id)));
+		await Promise.all(
+			seeded.map((project) => projectsService.remove(project.id)),
+		);
 
 		const user = userEvent.setup();
 		renderProjectsView();
@@ -256,7 +339,7 @@ describe("ProjectsView empty states", () => {
 });
 
 describe("ProjectsView mutations", () => {
-	it("creates a project and recalculates the KPIs", async () => {
+	it("creates a project and shows it in the grid", async () => {
 		const user = userEvent.setup();
 		renderProjectsView();
 		await waitForGrid();
@@ -270,7 +353,6 @@ describe("ProjectsView mutations", () => {
 
 		expect(await screen.findByText("Proyecto nuevo")).toBeTruthy();
 		expect(screen.queryByRole("dialog", { name: "Nuevo proyecto" })).toBeNull();
-		expect(screen.getByText("de 7 proyectos totales")).toBeTruthy();
 	});
 
 	it("edits a project and reflects the new name", async () => {
@@ -331,7 +413,7 @@ describe("ProjectsView mutations", () => {
 		);
 	});
 
-	it("archives a project after confirmation and moves the focus to the grid", async () => {
+	it("finishes a project after confirmation and marks it as finished", async () => {
 		const user = userEvent.setup();
 		renderProjectsView();
 		await waitForGrid();
@@ -340,15 +422,16 @@ describe("ProjectsView mutations", () => {
 		await user.click(
 			within(card).getByRole("button", { name: "Acciones del proyecto" }),
 		);
-		await user.click(screen.getByRole("menuitem", { name: "Archivar" }));
+		await user.click(screen.getByRole("menuitem", { name: "Finalizar" }));
 
-		const dialog = screen.getByRole("dialog", { name: "Archivar proyecto" });
-		await user.click(within(dialog).getByRole("button", { name: "Archivar" }));
+		const dialog = screen.getByRole("dialog", { name: "Finalizar proyecto" });
+		await user.click(within(dialog).getByRole("button", { name: "Finalizar" }));
 
 		await waitFor(() =>
-			expect(screen.queryByText("Migración de base de datos")).toBeNull(),
+			expect(
+				within(cardFor("Migración de base de datos")).getByText("Finalizado"),
+			).toBeTruthy(),
 		);
-		expect(screen.getByText("de 5 proyectos totales")).toBeTruthy();
 		await waitFor(() =>
 			expect(document.activeElement).toBe(gridContainer()),
 		);
@@ -371,54 +454,9 @@ describe("ProjectsView mutations", () => {
 		await waitFor(() =>
 			expect(screen.queryByText("App móvil Worklyst")).toBeNull(),
 		);
-		expect(screen.getByText("de 5 proyectos totales")).toBeTruthy();
+		expect(screen.getAllByRole("article")).toHaveLength(5);
 		await waitFor(() =>
 			expect(document.activeElement).toBe(gridContainer()),
 		);
-	});
-});
-
-describe("ProjectsView favorite", () => {
-	it("removes an unfavorited project from the Favoritos chip and focuses the grid", async () => {
-		const user = userEvent.setup();
-		renderProjectsView();
-		await waitForGrid();
-
-		await user.click(screen.getByRole("button", { name: "Favoritos" }));
-		expect(screen.getAllByRole("article")).toHaveLength(2);
-
-		const card = cardFor("Rediseño del portal web");
-		await user.click(
-			within(card).getByRole("button", { name: "Quitar de favoritos" }),
-		);
-
-		await waitFor(() =>
-			expect(screen.queryByText("Rediseño del portal web")).toBeNull(),
-		);
-		expect(screen.getAllByRole("article")).toHaveLength(1);
-		await waitFor(() =>
-			expect(document.activeElement).toBe(gridContainer()),
-		);
-	});
-
-	it("keeps the favorite unchanged and shows a friendly error when the service fails", async () => {
-		const user = userEvent.setup();
-		renderProjectsView();
-		await waitForGrid();
-
-		// El proyecto desaparece del servicio pero la tarjeta sigue en la vista.
-		await projectsService.remove("p1");
-
-		const card = cardFor("Rediseño del portal web");
-		await user.click(
-			within(card).getByRole("button", { name: "Quitar de favoritos" }),
-		);
-
-		expect(await screen.findByText("Proyecto no encontrado")).toBeTruthy();
-		expect(
-			within(cardFor("Rediseño del portal web")).getByRole("button", {
-				name: "Quitar de favoritos",
-			}),
-		).toBeTruthy();
 	});
 });

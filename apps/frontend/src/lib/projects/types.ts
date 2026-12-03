@@ -1,72 +1,63 @@
-/** Tipos compartidos del módulo de proyectos. */
+/** Tipos compartidos del módulo de proyectos (contrato real del backend). */
 
-/** Estado normalizado del proyecto ya traducido al modelo de UI. */
-export type ProjectStatus = "activo" | "en riesgo" | "completado";
+/** Estado del proyecto tal como viaja en el contrato: ya sin traducción. */
+export type ProjectStatus = "active" | "finished";
 
-/** Plantilla del proyecto. */
-export type ProjectTemplate = "kanban" | "scrum";
+/** Proyecto en formato del contrato REST (el listado añade `rol`). */
+export interface BackendProject {
+	id: string;
+	nombre: string;
+	descripcion: string | null;
+	creadorId: string;
+	estado: ProjectStatus;
+	creadoEn: string;
+	actualizadoEn: string;
+	/** Rol del usuario en el proyecto; solo presente en listados. */
+	rol?: string;
+}
 
-/** Proyecto en su modelo de UI: sin `archived` ni formato del contrato. */
+/** Miembro del detalle del proyecto (`GET /api/projects/:id`). */
+export interface BackendMember {
+	id: string;
+	nombre: string;
+	email: string;
+	rol: string;
+	fechaUnion: string;
+}
+
+/** Proyecto en su modelo de UI: solo campos reales, sin ficticios. */
 export interface Project {
 	id: string;
-	name: string;
-	description: string;
-	template: ProjectTemplate;
-	phase: string;
-	status: ProjectStatus;
-	progress: number;
-	members: string[];
-	favorite: boolean;
-	createdAt: string;
-	dueDate: string | null;
+	nombre: string;
+	descripcion: string | null;
+	estado: ProjectStatus;
+	creadorId: string;
+	creadoEn: string;
+	actualizadoEn: string;
 }
 
-/** Filtro rápido de la sección «Espacio de trabajo». */
-export type ProjectChip = "todos" | "favoritos" | "nuevos" | "en_riesgo";
-
-/** Refinamiento por tipo. */
-export type ProjectTypeFilter = "todos" | ProjectTemplate;
-
-/** Refinamiento por estado. */
-export type ProjectStatusFilter = "todos" | ProjectStatus;
-
-/** Estado completo de los filtros de la vista. */
+/** Estado completo de los filtros de la vista: búsqueda y estado. */
 export interface ProjectFilters {
 	search: string;
-	chip: ProjectChip;
-	type: ProjectTypeFilter;
-	status: ProjectStatusFilter;
-}
-
-/** KPIs del espacio de trabajo, siempre sobre la lista completa. */
-export interface WorkspaceStats {
-	total: number;
-	activos: number;
-	enRiesgo: number;
-	vencenPronto: number;
-	completados: number;
+	status: "todos" | ProjectStatus;
 }
 
 /** Valores del formulario del modal de crear/editar. */
 export interface ProjectFormValues {
-	name: string;
-	description: string;
-	template: ProjectTemplate;
+	nombre: string;
+	descripcion: string;
 }
 
-/** Entrada del servicio para crear un proyecto (incluye el miembro inicial). */
+/** Entrada del servicio para crear un proyecto. */
 export interface CreateProjectInput {
-	name: string;
-	description: string;
-	template: ProjectTemplate;
-	memberName: string;
+	nombre: string;
+	descripcion: string;
 }
 
 /** Entrada del servicio para editar un proyecto. */
 export interface EditProjectInput {
-	name: string;
-	description: string;
-	template: ProjectTemplate;
+	nombre: string;
+	descripcion: string;
 }
 
 /** Códigos de error normalizados del módulo de proyectos. */
