@@ -1,34 +1,17 @@
 // Vista del tablero Kanban de un proyecto: solo renderiza el estado del hook.
 import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
-import { ArrowLeft, Calendar, Lock, UserRound, Users } from "lucide-react";
+import { ArrowLeft, UserRound, Users } from "lucide-react";
 
 import { Button } from "#/components/common/button";
 import { HeaderSlot } from "#/components/layout/header";
-import { TaskInlineForm } from "#/components/tasks/task-inline-form";
+import { KanbanColumn } from "#/components/tasks/kanban-column";
 import { useProjectBoard } from "#/hooks/use-project-board";
-import { formatDueDate } from "#/lib/tasks/format-date";
-import type {
-	KanbanColumn,
-	ProjectDetail,
-	Task,
-	TaskStatusKey,
-} from "#/lib/tasks/types";
+import type { ProjectDetail, TaskStatusKey } from "#/lib/tasks/types";
 import { useAuthStore } from "#/stores/auth-store";
 
 export const Route = createFileRoute("/projects/$projectId")({
 	component: ProjectBoardView,
 });
-
-/** Iniciales del asignado para el avatar fallback (máximo 2 letras). */
-function initialsOf(name: string): string {
-	const parts = name.trim().split(/\s+/).filter(Boolean);
-	if (parts.length === 0) {
-		return "";
-	}
-	const first = parts[0]?.charAt(0) ?? "";
-	const second = parts.length > 1 ? (parts[1]?.charAt(0) ?? "") : "";
-	return `${first}${second}`.toUpperCase();
-}
 
 /** Bloque gris de placeholder dentro de un esqueleto. */
 function SkeletonLine({ className }: { className: string }) {
@@ -100,187 +83,6 @@ function BoardError({ message }: { message: string | null }) {
 				Volver a proyectos
 			</Button>
 		</div>
-	);
-}
-
-/** Avatar del asignado: iniciales en círculo de color o icono neutro. */
-function AssigneeAvatar({ name }: { name: string | null }) {
-	if (!name) {
-		return (
-			<span
-				aria-hidden="true"
-				className="flex size-6 shrink-0 items-center justify-center rounded-full bg-worklyst-tiza-bg text-worklyst-text-sub"
-			>
-				<UserRound className="size-3.5" strokeWidth={1.5} />
-			</span>
-		);
-	}
-
-	return (
-		<span
-			aria-hidden="true"
-			className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary-100 text-[10px] font-bold text-primary-700"
-		>
-			{initialsOf(name) || name.charAt(0).toUpperCase()}
-		</span>
-	);
-}
-
-/** Tarjeta muda de una tarea dentro de su columna. */
-function TaskCard({
-	task,
-	columnColor,
-	index,
-}: {
-	task: Task;
-	columnColor: string;
-	index: number;
-}) {
-	return (
-		<article
-			style={{ animationDelay: `${Math.min(index, 6) * 40}ms` }}
-			data-testid="task-card"
-			className={`anim-fade-up rounded-lg border border-worklyst-border bg-worklyst-surface p-3 shadow-xs transition-[transform,box-shadow,opacity] duration-200 ease-[var(--ease-out)] hover:-translate-y-0.5 hover:shadow-sm ${
-				task.isOptimistic ? "opacity-50" : ""
-			}`}
-		>
-			<h3 className="flex items-center gap-2 text-sm font-semibold text-worklyst-text">
-				<span
-					aria-hidden="true"
-					className="size-2 shrink-0 rounded-full"
-					style={{ backgroundColor: task.statusColor ?? columnColor }}
-				/>
-				{task.title}
-			</h3>
-
-			<div className="mt-2.5 flex items-center justify-between gap-2">
-				<span className="flex min-w-0 items-center gap-2">
-					<AssigneeAvatar name={task.assignedToName} />
-					<span
-						data-testid="task-assignee"
-						className="truncate text-[11px] font-medium text-worklyst-text-sub"
-					>
-						{task.assignedToName ?? "Sin asignar"}
-					</span>
-				</span>
-
-				{task.dueDate && (
-					<span
-						data-testid="task-due-date"
-						className="flex shrink-0 items-center gap-1 text-[11px] font-medium text-worklyst-text-sub"
-					>
-						<Calendar className="size-3" strokeWidth={1.5} />
-						{formatDueDate(task.dueDate)}
-					</span>
-				)}
-			</div>
-		</article>
-	);
-}
-
-/** Columna del tablero: header con estado + count y su pila de tarjetas. */
-function BoardColumn({
-	column,
-	activeFormColumn,
-	onCreateTask,
-	onSubmitTask,
-	onCancelCreate,
-}: {
-	column: KanbanColumn;
-	/** Columna con el form de creación abierto, si lo hay. */
-	activeFormColumn: TaskStatusKey | null;
-	onCreateTask: (columnKey: TaskStatusKey) => void;
-	onSubmitTask: (columnKey: TaskStatusKey, title: string) => Promise<void>;
-	onCancelCreate: () => void;
-}) {
-	const isOverdue = column.key === "overdue";
-	const isFormActive = activeFormColumn === column.key;
-
-	return (
-		<section
-			aria-label={`Columna ${column.label}`}
-			className="flex min-h-40 flex-col gap-3 rounded-lg bg-worklyst-tiza-bg p-3"
-		>
-			<header className="flex items-center justify-between gap-2">
-				<h2 className="flex items-center gap-2 text-xs font-bold tracking-wide text-worklyst-text uppercase">
-					<span
-						aria-hidden="true"
-						className="size-2 rounded-full"
-						style={{ backgroundColor: column.color }}
-					/>
-					{column.label}
-				</h2>
-
-				<div className="flex items-center gap-1.5">
-					<span
-						data-testid="column-count"
-						className="flex size-5 items-center justify-center rounded-full bg-worklyst-surface text-[10px] font-bold text-worklyst-text-sub"
-					>
-						{column.tasks.length}
-					</span>
-
-					{isOverdue ? (
-						// La columna Vencida se completa automáticamente: es de solo lectura.
-						<span
-							data-testid="overdue-readonly"
-							title="Se asigna automáticamente al vencer la fecha límite"
-							className="flex items-center gap-1 rounded-full border border-worklyst-border bg-worklyst-surface px-2 py-0.5 text-[10px] font-semibold text-worklyst-text-sub"
-						>
-							<Lock className="size-2.5" strokeWidth={1.5} />
-							Auto
-						</span>
-					) : (
-						!isFormActive && (
-							<button
-								type="button"
-								data-testid="add-task-button"
-								onClick={() => onCreateTask(column.key)}
-								className="rounded px-1.5 py-0.5 text-[11px] font-semibold text-primary-600 transition-colors hover:text-primary-700"
-							>
-								+ Agregar tarea
-							</button>
-						)
-					)}
-				</div>
-			</header>
-
-			<div className="flex flex-col gap-2">
-				{isFormActive && (
-					<TaskInlineForm
-						columnKey={column.key}
-						onSubmit={(title) => onSubmitTask(column.key, title)}
-						onCancel={onCancelCreate}
-					/>
-				)}
-
-				{column.tasks.map((task, index) => (
-					<TaskCard
-						key={task.id}
-						task={task}
-						columnColor={column.color}
-						index={index}
-					/>
-				))}
-
-				{!isFormActive && column.tasks.length === 0 && (
-					<div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-worklyst-border px-3 py-6 text-center">
-						<p className="text-[11px] font-medium text-worklyst-text-sub">
-							Sin tareas
-						</p>
-						{!isOverdue && (
-							<button
-								type="button"
-								data-testid="create-task-cta"
-								onClick={() => onCreateTask(column.key)}
-								className="text-[11px] font-semibold text-primary-600 transition-colors hover:text-primary-700"
-							>
-								+ Crear tarea
-							</button>
-						)}
-					</div>
-				)}
-			</div>
-		</section>
 	);
 }
 
@@ -375,6 +177,7 @@ function ProjectBoardView() {
 		openCreateForm,
 		closeCreateForm,
 		createTask,
+		moveTask,
 		toast,
 	} = useProjectBoard(projectId);
 
@@ -424,13 +227,14 @@ function ProjectBoardView() {
 						className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4"
 					>
 						{columns.map((column) => (
-							<BoardColumn
+							<KanbanColumn
 								key={column.key}
 								column={column}
 								activeFormColumn={activeFormColumn}
 								onCreateTask={openCreateForm}
 								onSubmitTask={handleSubmitTask}
 								onCancelCreate={closeCreateForm}
+								onMoveTask={moveTask}
 							/>
 						))}
 					</div>

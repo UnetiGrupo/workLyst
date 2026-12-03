@@ -39,12 +39,22 @@ export interface UseProjectBoardResult {
 	closeCreateForm: () => void;
 	/** Crea la tarea con UI optimista; lanza si el backend falla. */
 	createTask: (columnKey: TaskStatusKey, title: string) => Promise<void>;
+	/**
+	 * Mover una tarea a otra columna con UI optimista: actualiza al instante,
+	 * revierte y avisa con un toast si el backend falla.
+	 */
+	moveTask: (
+		taskId: string,
+		fromStatus: TaskStatusKey,
+		toStatus: TaskStatusKey,
+	) => Promise<void>;
 	toast: BoardToast | null;
 	dismissToast: () => void;
 }
 
 const TOAST_DURATION_MS = 3000;
 const CREATE_ERROR_MESSAGE = "No se pudo crear la tarea";
+const MOVE_ERROR_MESSAGE = "No se pudo mover la tarea";
 
 export function useProjectBoard(
 	projectId: string,
@@ -65,6 +75,9 @@ export function useProjectBoard(
 	// ids únicos para las tarjetas optimistas temporales.
 	const tempIdRef = useRef(0);
 	const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+	// Referencia más reciente de las tareas (para los movimientos optimistas).
+	const tasksRef = useRef<Task[]>([]);
+	tasksRef.current = tasks;
 
 	const reload = useCallback(async () => {
 		const requestId = requestIdRef.current + 1;
@@ -185,6 +198,53 @@ export function useProjectBoard(
 		[projectId, service, showToast],
 	);
 
+	const moveTask = useCallback(
+		async (
+			taskId: string,
+			fromStatus: TaskStatusKey,
+			toStatus: TaskStatusKey,
+		): Promise<void> => {
+			// No-op: misma columna de origen y destino, o drop en Vencida.
+			if (fromStatus === toStatus || toStatus === "overdue") {
+				return;
+			}
+
+			// Snapshot previo al movimiento (para el rollback) tomado del ref,
+			// porque el updater de `setTasks` no corre de forma síncrona.
+			const snapshot = tasksRef.current.find((task) => task.id === taskId);
+			if (!snapshot) {
+				return;
+			}
+
+			// Optimista: la tarjeta cambia de columna al instante.
+			setTasks((prev) =>
+				prev.map((task) =>
+					task.id === taskId
+						? {
+								...task,
+								statusLabel: STATUS_KEY_TO_LABEL[toStatus],
+								statusKey: toStatus,
+							}
+						: task,
+				),
+			);
+
+			try {
+				const updated = await service.updateTaskStatus(taskId, toStatus);
+				setTasks((prev) =>
+					prev.map((task) => (task.id === taskId ? updated : task)),
+				);
+			} catch {
+				// Rollback a la columna de origen y toast de error.
+				setTasks((prev) =>
+					prev.map((task) => (task.id === taskId ? snapshot : task)),
+				);
+				showToast(MOVE_ERROR_MESSAGE);
+			}
+		},
+		[service, showToast],
+	);
+
 	const columns = buildKanbanColumns(tasks);
 
 	return {
@@ -199,6 +259,7 @@ export function useProjectBoard(
 		openCreateForm,
 		closeCreateForm,
 		createTask,
+		moveTask,
 		toast,
 		dismissToast,
 	};

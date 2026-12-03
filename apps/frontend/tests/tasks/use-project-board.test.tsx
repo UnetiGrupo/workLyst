@@ -353,3 +353,126 @@ describe("useProjectBoard createTask", () => {
 		}
 	});
 });
+
+describe("useProjectBoard moveTask", () => {
+	it("moves the card optimistically before the backend confirms", async () => {
+		const service = makeService();
+		const update = deferred<Task>();
+		service.updateTaskStatus.mockReturnValue(update.promise);
+		service.listTasks.mockResolvedValue([makeTask({ id: "t1" })]);
+
+		const { result } = renderHook(() => useProjectBoard("p1", service));
+		await waitFor(() => expect(result.current.boardStatus).toBe("ready"));
+
+		let move: Promise<void> | undefined;
+		await act(async () => {
+			move = result.current.moveTask("t1", "pending", "in_progress");
+		});
+
+		// La tarjeta ya está en En Progreso antes de la respuesta del backend.
+		expect(service.updateTaskStatus).toHaveBeenCalledWith(
+			"t1",
+			"in_progress",
+		);
+		expect(result.current.columns[0].tasks.map((task) => task.id)).toEqual(
+			[],
+		);
+		expect(result.current.columns[1].tasks.map((task) => task.id)).toEqual([
+			"t1",
+		]);
+		expect(result.current.tasks[0].statusKey).toBe("in_progress");
+		expect(result.current.tasks[0].statusLabel).toBe("En Progreso");
+
+		await act(async () => {
+			update.resolve(
+				makeTask({
+					id: "t1",
+					statusLabel: "En Progreso",
+					statusKey: "in_progress",
+					statusColor: "#3B82F6",
+				}),
+			);
+			await move;
+		});
+
+		// Confirmación: la tarea queda con los datos del backend.
+		expect(result.current.tasks[0].statusColor).toBe("#3B82F6");
+		expect(result.current.toast).toBeNull();
+	});
+
+	it("is a no-op when dropping on the same column", async () => {
+		const service = makeService();
+		service.listTasks.mockResolvedValue([makeTask({ id: "t1" })]);
+
+		const { result } = renderHook(() => useProjectBoard("p1", service));
+		await waitFor(() => expect(result.current.boardStatus).toBe("ready"));
+
+		await act(async () => {
+			await result.current.moveTask("t1", "pending", "pending");
+		});
+
+		expect(service.updateTaskStatus).not.toHaveBeenCalled();
+		expect(result.current.columns[0].tasks.map((task) => task.id)).toEqual([
+			"t1",
+		]);
+	});
+
+	it("is a no-op when dropping on the overdue column", async () => {
+		const service = makeService();
+		service.listTasks.mockResolvedValue([makeTask({ id: "t1" })]);
+
+		const { result } = renderHook(() => useProjectBoard("p1", service));
+		await waitFor(() => expect(result.current.boardStatus).toBe("ready"));
+
+		await act(async () => {
+			await result.current.moveTask("t1", "pending", "overdue");
+		});
+
+		expect(service.updateTaskStatus).not.toHaveBeenCalled();
+		expect(result.current.columns[0].tasks.map((task) => task.id)).toEqual([
+			"t1",
+		]);
+	});
+
+	it("is a no-op for an unknown task id", async () => {
+		const service = makeService();
+		const { result } = renderHook(() => useProjectBoard("p1", service));
+		await waitFor(() => expect(result.current.boardStatus).toBe("ready"));
+
+		await act(async () => {
+			await result.current.moveTask("missing", "pending", "completed");
+		});
+
+		expect(service.updateTaskStatus).not.toHaveBeenCalled();
+	});
+
+	it("rolls back to the original column and raises an error toast on failure", async () => {
+		const service = makeService();
+		service.listTasks.mockResolvedValue([
+			makeTask({ id: "t1" }),
+			makeTask({ id: "t2", statusKey: "in_progress", statusLabel: "En Progreso" }),
+		]);
+		service.updateTaskStatus.mockRejectedValue(
+			new TasksError("network", "Sin conexión", 0),
+		);
+
+		const { result } = renderHook(() => useProjectBoard("p1", service));
+		await waitFor(() => expect(result.current.boardStatus).toBe("ready"));
+
+		await act(async () => {
+			await result.current.moveTask("t1", "pending", "completed");
+		});
+
+		// Rollback: la tarea vuelve a Pendiente y la otra columna no cambia.
+		expect(result.current.columns[0].tasks.map((task) => task.id)).toEqual([
+			"t1",
+		]);
+		expect(result.current.columns[2].tasks).toEqual([]);
+		expect(result.current.tasks[0].statusKey).toBe("pending");
+		expect(result.current.tasks[0].statusLabel).toBe("Pendiente");
+		expect(result.current.toast).toEqual({
+			message: "No se pudo mover la tarea",
+			type: "error",
+		});
+	});
+});
