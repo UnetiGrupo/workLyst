@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { BottomNav } from "#/components/layout/bottom-nav";
 import { Header, HeaderActionsProvider } from "#/components/layout/header";
 import { Sidebar } from "#/components/layout/sidebar";
+import { AgentChatButton } from "#/components/agent/agent-chat-button";
 import { useAuthStore } from "#/stores/auth-store";
 import appCss from "../styles.css?url";
 
@@ -80,6 +81,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
 							<main className="flex-1">{children}</main>
 						</div>
 						{showLayout && <BottomNav />}
+						{showLayout && <AgentChatButton />}
 					</HeaderActionsProvider>
 				) : (
 					<LoadingScreen />
