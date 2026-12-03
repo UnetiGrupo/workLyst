@@ -1,32 +1,48 @@
-# CONSTITUCIÓN — Worklyst
+# Constitution — Worklyst Frontend
 
-1. Stack simple: TanStack Start + React 19 + Tailwind v4 + TypeScript + pnpm.
-   Ninguna dependencia nueva sin aprobación explícita.
-2. La spec manda: cada módulo tiene spec en docs/specs/. Si algo no está en la
-   spec, no se implementa. Un cambio de requisitos se aplica primero en la spec,
-   luego en plan/tasks y por último en el código.
-3. Separación estricta: lógica de negocio en hooks y servicios puros; la UI solo
-   renderiza. Nunca mezclar fetch, estado o cálculo con el render.
-4. Tests obligatorios: 1 test mínimo por componente público y por función pura de
-   lógica; E2E para los flujos críticos. Sin tests no se da una tarea por hecha.
-5. Protección de datos: la API solo habla REST con API Key + JWT. Cero datos de
-   usuario en localStorage salvo el token de sesión. Estado del servidor vía
-   cliente de datos, nunca en cachés locales persistentes.
-6. Idioma: código, nombres y textos en inglés; comentarios, specs y UI en
-   español. Convenciones de AGENTS.md siempre vigentes.
-7. Documentación en Linear: todo módulo se documenta en Linear bajo el proyecto
-   **Worklyst V2**, siguiendo la estructura de espacios por módulo. Cuando el
-   usuario pida documentar un módulo, aplicar SIEMPRE esta estructura:
-   - Un **documento índice** titulado `<Módulo> (índice del módulo)`, con la
-     descripción del módulo y los enlaces a sus documentos e issues.
-   - Documentos por artefacto: **Spec — <Módulo>**, **Plan — <Módulo>**,
-     **Tasks — <Módulo>** y **Encargo al backend — <Módulo>** (este último solo
-     si hay dependencias externas de API).
-   - Los **encargos accionables** de backend se registran como **issues** dentro
-     del proyecto, con un **label con el nombre del módulo** (p. ej. `Auth`).
-   - El repo (`docs/specs/`) sigue siendo la **fuente de verdad**; Linear es el
-     espejo de consulta y seguimiento. Los cambios de requisitos se aplican
-     primero en la spec del repo y luego se reflejan en Linear.
-   - La estructura de Linear es plana por diseño (Linear no anida documentos):
-     el índice hace de "carpeta" del módulo. Repetir el patrón por cada módulo
-     nuevo (Proyectos, Tareas, Grupos…).
+## Propósito
+Este documento define las reglas innegociables de arquitectura, producto y proceso del frontend de Worklyst. Ningún agente humano o IA puede violarlas sin aprobación explícita.
+
+## Principios de Producto
+
+1. **IA como corazón, no como añadido.** El agente de IA es el punto de entrada principal (⌘K), no una funcionalidad secundaria. Toda decisión de UX debe priorizar la interacción con IA.
+
+2. **Español nativo.** La UI, los mensajes de error y la documentación de producto están en español. El código y los comentarios técnicos en inglés. Nunca mezclar.
+
+3. **Componentes con shadcn + marca propia.** Los componentes base (botones, inputs, selects, etc.) usan shadcn/ui personalizados con los tokens de DESIGN.md (Primary 600, Plus Jakarta Sans, escala Worklyst). No se traen otras librerías de UI (MUI, Ant Design) sin aprobación.
+
+4. **Backend real, sin mocks.** El frontend consume directamente el backend real via REST. No se usan adaptadores mock ni datos ficticios para desarrollo; si el backend no tiene un endpoint, se documenta como encargo y el frontend espera. Razón: evitar código que simula y nunca prueba la integración real.
+
+5. **Seguridad por defecto.** JWT en memoria o sessionStorage (nunca localStorage persistente salvo token de sesión). Validación Zod en todos los bordes (API responses, forms). Cero datos sensibles en cachés del cliente.
+
+## Arquitectura Innegociable
+
+1. **Stack fijo:** TanStack Start + React 19 + Tailwind v4 + TypeScript estricto + pnpm. No se agregan dependencias sin aprobación. Razón: simplicidad, coherencia con el equipo.
+
+2. **No tocar el backend.** El frontend consume el contrato existente (`apps/backend`). Si falta un endpoint, se documenta como encargo, no se implementa en backend. Razón: separación de responsabilidades, el backend tiene su propio ciclo de vida.
+
+3. **Servicios como capa de abstracción:** `src/lib/<modulo>/<modulo>-api.ts` define el servicio contra el backend real. Los componentes consumen hooks que usan estos servicios. Razón: testabilidad, reutilización y separación de concerns sin simular datos.
+
+4. **Estado del servidor vía cliente de datos.** TanStack Query o similar para fetching, caché e invalidación. No se usa useState para datos del servidor. Razón: evitar sincronización manual, stale data y bugs de concurrencia.
+
+5. **Lógica fuera de la UI.** Hooks y servicios puros contienen la lógica de negocio; los componentes solo renderizan. Razón: testabilidad, reutilización, separación de concerns.
+
+6. **Alias de import obligatorio.** Todos los imports internos usan `#/*` (mapeado a `./src/*`). Nunca rutas relativas `../../../`. Razón: legibilidad, refactorización segura.
+
+## Proceso Innegociable
+
+1. **Spec cuando el desarrollador lo decida.** El desarrollador decide cuándo conviene escribir spec ligera vs implementar directamente. No todo cambio requiere spec. Razón: flexibilidad, velocidad en cambios pequeños, spec solo para lo que vale la pena documentar.
+
+2. **Tests obligatorios.** 1 test mínimo por componente público y función pura de lógica. Sin tests no se da una tarea por hecha. Razón: prevenir regressions, documentar comportamiento esperado.
+
+3. **Validación en bordes.** Zod schemas para API responses y forms. Nunca confiar en datos externos sin validar. Razón: type safety, evitar bugs en runtime.
+
+4. **DESIGN.md es ley.** Paleta, tokens, fuentes y espaciado siguen DESIGN.md. Si falta un token, se agrega al sistema de diseño, no se hardcodea en componentes. Razón: coherencia visual, mantenimiento.
+
+## Ejemplos de Violaciones
+
+- ❌ `useState` para datos del servidor → ✅ TanStack Query porque evita sincronización manual y stale data.
+- ❌ `import Button from '../../../components/Button'` → ✅ `import Button from '#/components/Button'` porque es legible y seguro ante refactorización.
+- ❌ `const data = await fetch('/api/users')` sin validación → ✅ `const data = UserSchema.parse(await fetch('/api/users').then(r => r.json()))` porque confía en el contrato.
+- ❌ `localStorage.setItem('user', JSON.stringify(user))` → ✅ `sessionStorage.setItem('token', jwt)` porque protege datos sensibles.
+- ❌ Importar MUI o Ant Design sin aprobación → ✅ Usar shadcn/ui personalizado con tokens de DESIGN.md porque Worklyst tiene identidad visual propia y componentes de calidad.
