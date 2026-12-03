@@ -7,7 +7,7 @@ import { ConfirmDialog } from "#/components/projects/confirm-dialog";
 
 interface DialogProps {
 	open?: boolean;
-	action?: "archive" | "delete";
+	action?: "finish" | "delete";
 	projectName?: string;
 	pending?: boolean;
 	error?: string | null;
@@ -21,7 +21,7 @@ function renderDialog(props: DialogProps = {}) {
 	render(
 		<ConfirmDialog
 			open={props.open ?? true}
-			action={props.action ?? "archive"}
+			action={props.action ?? "finish"}
 			projectName={props.projectName ?? "Plataforma de pagos"}
 			pending={props.pending ?? false}
 			error={props.error ?? null}
@@ -38,18 +38,16 @@ afterEach(() => {
 });
 
 describe("ConfirmDialog content by action", () => {
-	it("renders the archive copy with primary action and cancel", () => {
-		renderDialog({ action: "archive" });
+	it("renders the finish copy with primary action and cancel", () => {
+		renderDialog({ action: "finish" });
 
 		expect(
-			screen.getByRole("dialog", { name: "Archivar proyecto" }),
+			screen.getByRole("dialog", { name: "Finalizar proyecto" }),
 		).toBeTruthy();
 		expect(
-			screen.getByText(
-				'"Plataforma de pagos" se quitará de tu espacio de trabajo.',
-			),
+			screen.getByText('"Plataforma de pagos" se marcará como finalizado.'),
 		).toBeTruthy();
-		const action = screen.getByRole("button", { name: "Archivar" });
+		const action = screen.getByRole("button", { name: "Finalizar" });
 		expect(action.className).not.toContain("red");
 		expect(screen.getByRole("button", { name: "Cancelar" })).toBeTruthy();
 	});
@@ -72,9 +70,9 @@ describe("ConfirmDialog content by action", () => {
 describe("ConfirmDialog confirmation", () => {
 	it("executes the action on confirm", async () => {
 		const user = userEvent.setup();
-		const { onConfirm } = renderDialog({ action: "archive" });
+		const { onConfirm } = renderDialog({ action: "finish" });
 
-		await user.click(screen.getByRole("button", { name: "Archivar" }));
+		await user.click(screen.getByRole("button", { name: "Finalizar" }));
 
 		expect(onConfirm).toHaveBeenCalledTimes(1);
 	});
@@ -123,8 +121,8 @@ describe("ConfirmDialog accessibility", () => {
 
 	it("traps Tab and Shift+Tab inside the dialog", async () => {
 		const user = userEvent.setup();
-		renderDialog({ action: "archive" });
-		const action = screen.getByRole("button", { name: "Archivar" });
+		renderDialog({ action: "finish" });
+		const action = screen.getByRole("button", { name: "Finalizar" });
 		const cancel = screen.getByRole("button", { name: "Cancelar" });
 
 		await waitFor(() => expect(document.activeElement).toBe(action));
@@ -179,15 +177,15 @@ describe("ConfirmDialog service error and loading", () => {
 	it("shows the service error and allows retrying", async () => {
 		const user = userEvent.setup();
 		const { onConfirm } = renderDialog({
-			action: "archive",
-			error: "No se pudo archivar el proyecto",
+			action: "finish",
+			error: "No se pudo finalizar el proyecto",
 		});
 
 		expect(screen.getByRole("alert").textContent).toContain(
-			"No se pudo archivar el proyecto",
+			"No se pudo finalizar el proyecto",
 		);
 
-		await user.click(screen.getByRole("button", { name: "Archivar" }));
+		await user.click(screen.getByRole("button", { name: "Finalizar" }));
 		expect(onConfirm).toHaveBeenCalledTimes(1);
 	});
 

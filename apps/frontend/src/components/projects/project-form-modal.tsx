@@ -7,11 +7,7 @@ import {
 	canSubmitProjectForm,
 	initialProjectFormValues,
 } from "#/lib/projects/project-form";
-import type {
-	Project,
-	ProjectFormValues,
-	ProjectTemplate,
-} from "#/lib/projects/types";
+import type { Project, ProjectFormValues } from "#/lib/projects/types";
 
 interface ProjectFormModalProps {
 	open: boolean;
@@ -22,11 +18,6 @@ interface ProjectFormModalProps {
 	onSubmit: (values: ProjectFormValues) => void;
 	onClose: () => void;
 }
-
-const TEMPLATE_OPTIONS: { value: ProjectTemplate; label: string }[] = [
-	{ value: "kanban", label: "Kanban" },
-	{ value: "scrum", label: "Scrum" },
-];
 
 const FOCUSABLE_SELECTOR =
 	'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -111,14 +102,14 @@ export function ProjectFormModal({
 
 	if (!open) return null;
 
-	const nameInvalid = nameTouched && !canSubmitProjectForm(values.name);
-	const canSubmit = canSubmitProjectForm(values.name) && !pending;
+	const nameInvalid = nameTouched && !canSubmitProjectForm(values.nombre);
+	const canSubmit = canSubmitProjectForm(values.nombre) && !pending;
 	const title = mode === "create" ? "Nuevo proyecto" : "Editar proyecto";
 	const submitLabel = mode === "create" ? "Crear proyecto" : "Guardar cambios";
 
 	const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
 		event.preventDefault();
-		if (pending || !canSubmitProjectForm(values.name)) return;
+		if (pending || !canSubmitProjectForm(values.nombre)) return;
 		onSubmit(values);
 	};
 
@@ -130,7 +121,7 @@ export function ProjectFormModal({
 				tabIndex={-1}
 				data-testid="project-form-overlay"
 				onClick={onClose}
-				className="absolute inset-0 cursor-default bg-slate-900/40"
+				className="anim-fade absolute inset-0 cursor-default bg-slate-900/40 backdrop-blur-sm"
 			/>
 
 			<div
@@ -139,7 +130,8 @@ export function ProjectFormModal({
 				aria-modal="true"
 				aria-label={title}
 				tabIndex={-1}
-				className="relative flex max-h-[90vh] w-full max-w-lg flex-col overflow-y-auto rounded-xl border border-worklyst-border bg-worklyst-surface shadow-xl outline-none"
+				// Los modales no están anclados a un trigger: entrada centrada.
+				className="anim-modal relative flex max-h-[90vh] w-full max-w-lg flex-col overflow-y-auto rounded-xl border border-worklyst-border bg-worklyst-surface shadow-xl outline-none"
 			>
 				<header className="border-b border-worklyst-border px-5 py-4">
 					<h2 className="text-base font-bold text-worklyst-text">{title}</h2>
@@ -148,7 +140,7 @@ export function ProjectFormModal({
 				<form onSubmit={handleSubmit} className="flex flex-col gap-5 p-5">
 					<Input
 						label="Nombre"
-						value={values.name}
+						value={values.nombre}
 						placeholder="Nombre del proyecto"
 						aria-invalid={nameInvalid || undefined}
 						error={nameInvalid ? NAME_ERROR_MESSAGE : undefined}
@@ -156,7 +148,7 @@ export function ProjectFormModal({
 							setNameTouched(true);
 							setValues((current) => ({
 								...current,
-								name: event.target.value,
+								nombre: event.target.value,
 							}));
 						}}
 						onBlur={() => setNameTouched(true)}
@@ -172,44 +164,17 @@ export function ProjectFormModal({
 						<textarea
 							id="project-description"
 							rows={3}
-							value={values.description}
+							value={values.descripcion}
 							placeholder="Descripción del proyecto (opcional)"
 							onChange={(event) =>
 								setValues((current) => ({
 									...current,
-									description: event.target.value,
+									descripcion: event.target.value,
 								}))
 							}
 							className="w-full resize-none rounded-lg border border-worklyst-border bg-white px-3 py-3 text-sm text-worklyst-text placeholder:text-worklyst-text-sub transition-all focus:border-transparent focus:ring-2 focus:ring-primary-500 focus:outline-none md:py-2"
 						/>
 					</div>
-
-					<fieldset className="space-y-1">
-						<legend className="mb-1 text-xs font-semibold text-worklyst-text uppercase tracking-wide">
-							Plantilla
-						</legend>
-						{TEMPLATE_OPTIONS.map((option) => (
-							<label
-								key={option.value}
-								className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 text-sm text-worklyst-text transition-colors hover:bg-worklyst-tiza-bg"
-							>
-								<input
-									type="radio"
-									name="project-template"
-									value={option.value}
-									checked={values.template === option.value}
-									onChange={() =>
-										setValues((current) => ({
-											...current,
-											template: option.value,
-										}))
-									}
-									className="size-4 accent-primary-600"
-								/>
-								{option.label}
-							</label>
-						))}
-					</fieldset>
 
 					{error && (
 						<div

@@ -1,56 +1,53 @@
 // Tarjeta muda de proyecto: solo renderiza props y dispara callbacks.
-import { MoreHorizontal, Star } from "lucide-react";
+import { MoreHorizontal } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { Tag } from "#/components/common/tag";
-import { avatarColor, avatarInitials } from "#/lib/projects/project-display";
-import type {
-	Project,
-	ProjectStatus,
-	ProjectTemplate,
-} from "#/lib/projects/types";
+import type { Project, ProjectStatus } from "#/lib/projects/types";
 
 interface ProjectCardProps {
 	project: Project;
-	favoritePending?: boolean;
-	onToggleFavorite: (project: Project) => void;
+	/** Posición en el grid: define el delay del stagger de entrada. */
+	index: number;
 	onEdit: (project: Project) => void;
-	onArchive: (project: Project) => void;
+	onFinish: (project: Project) => void;
 	onDelete: (project: Project) => void;
 }
 
-const TEMPLATE_LABELS: Record<ProjectTemplate, string> = {
-	kanban: "Kanban",
-	scrum: "Scrum",
-};
-
 const STATUS_LABELS: Record<ProjectStatus, string> = {
-	activo: "Activo",
-	"en riesgo": "En riesgo",
-	completado: "Completado",
+	active: "Activo",
+	finished: "Finalizado",
 };
 
 const STATUS_BADGE_CLASSES: Record<ProjectStatus, string> = {
-	activo: "border-primary-200 bg-primary-50 text-primary-700",
-	"en riesgo": "border-red-200 bg-red-50 text-red-600",
-	completado: "border-emerald-200 bg-emerald-50 text-emerald-600",
+	active: "border-primary-200 bg-primary-50 text-primary-700",
+	finished: "border-emerald-200 bg-emerald-50 text-emerald-700",
 };
 
-const VISIBLE_MEMBERS = 3;
+const STATUS_DOT_CLASSES: Record<ProjectStatus, string> = {
+	active: "bg-primary-500",
+	finished: "bg-emerald-500",
+};
 
-function progressBarColor(percent: number): string {
-	if (percent >= 80) return "bg-emerald-500";
-	if (percent >= 50) return "bg-primary-500";
-	if (percent >= 25) return "bg-amber-500";
-	return "bg-slate-400";
+/**
+ * Delays del stagger de entrada, no uniformes: cada tarjeta entra un poco
+ * más tarde que la anterior pero la diferencia se comprime (0, 50, 90, 120…)
+ * para que la cascada se sienta natural sin alargar la espera.
+ */
+const STAGGER_DELAYS_MS = [0, 50, 90, 120, 140, 150, 155, 160] as const;
+
+function staggerDelay(index: number): number {
+	return STAGGER_DELAYS_MS[Math.min(index, STAGGER_DELAYS_MS.length - 1)];
 }
+
+/** Clases compartidas por los items del menú de acciones. */
+const MENU_ITEM_CLASSES =
+	"flex w-full items-center px-3 py-2 text-left text-sm text-worklyst-text transition-[background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-worklyst-tiza-bg active:scale-[0.97]";
 
 export function ProjectCard({
 	project,
-	favoritePending = false,
-	onToggleFavorite,
+	index,
 	onEdit,
-	onArchive,
+	onFinish,
 	onDelete,
 }: ProjectCardProps) {
 	const [menuOpen, setMenuOpen] = useState(false);
@@ -83,147 +80,94 @@ export function ProjectCard({
 		action(project);
 	};
 
-	const visibleMembers = project.members.slice(0, VISIBLE_MEMBERS);
-	const hiddenMembers = project.members.length - visibleMembers.length;
-
 	return (
-		<article className="flex flex-col gap-3 rounded-lg border border-worklyst-border bg-worklyst-surface p-4 shadow-xs transition-shadow hover:shadow-sm">
+		<article
+			style={{ animationDelay: `${staggerDelay(index)}ms` }}
+			className="anim-fade-up flex flex-col gap-3 rounded-lg border border-worklyst-border bg-worklyst-surface p-4 shadow-xs transition-[transform,box-shadow] duration-200 ease-[var(--ease-out)] hover:-translate-y-0.5 hover:shadow-md"
+		>
 			<div className="flex items-start justify-between gap-2">
-				<div className="flex flex-wrap items-center gap-2">
-					<Tag>{TEMPLATE_LABELS[project.template]}</Tag>
-					<span className="rounded-md bg-worklyst-tiza-bg px-2 py-0.5 text-[10px] font-bold text-worklyst-text-sub uppercase tracking-wide">
-						{project.phase}
-					</span>
-				</div>
+				<span
+					className={`inline-flex w-fit items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+						STATUS_BADGE_CLASSES[project.estado]
+					}`}
+				>
+					<span
+						aria-hidden="true"
+						className={`size-1.5 rounded-full ${STATUS_DOT_CLASSES[project.estado]}`}
+					/>
+					{STATUS_LABELS[project.estado]}
+				</span>
 
-				<div className="flex items-center gap-1">
+				<div ref={menuRef} className="relative">
 					<button
 						type="button"
-						aria-label={
-							project.favorite ? "Quitar de favoritos" : "Añadir a favoritos"
-						}
-						aria-pressed={project.favorite}
-						disabled={favoritePending}
-						onClick={() => onToggleFavorite(project)}
-						className="flex size-7 items-center justify-center rounded-md text-worklyst-text-sub transition-colors hover:bg-worklyst-tiza-bg disabled:cursor-not-allowed disabled:opacity-50"
+						aria-label="Acciones del proyecto"
+						aria-haspopup="menu"
+						aria-expanded={menuOpen}
+						onClick={() => setMenuOpen((open) => !open)}
+						className="flex size-7 items-center justify-center rounded-md text-worklyst-text-sub transition-[background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-worklyst-tiza-bg active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/20"
 					>
-						<Star
-							className={`size-4 ${
-								project.favorite ? "fill-amber-400 text-amber-400" : ""
-							}`}
-						/>
+						<MoreHorizontal className="size-4" />
 					</button>
 
-					<div ref={menuRef} className="relative">
-						<button
-							type="button"
-							aria-label="Acciones del proyecto"
-							aria-haspopup="menu"
-							aria-expanded={menuOpen}
-							onClick={() => setMenuOpen((open) => !open)}
-							className="flex size-7 items-center justify-center rounded-md text-worklyst-text-sub transition-colors hover:bg-worklyst-tiza-bg"
+					{menuOpen && (
+						<div
+							role="menu"
+							className="anim-pop absolute top-full right-0 z-10 mt-1 w-36 origin-top-right overflow-hidden rounded-lg border border-worklyst-border bg-worklyst-surface py-1 shadow-md"
 						>
-							<MoreHorizontal className="size-4" />
-						</button>
-
-						{menuOpen && (
-							<div
-								role="menu"
-								className="absolute top-full right-0 z-10 mt-1 w-36 overflow-hidden rounded-lg border border-worklyst-border bg-worklyst-surface py-1 shadow-md"
+							<button
+								type="button"
+								role="menuitem"
+								onClick={() => runAction(onEdit)}
+								className={MENU_ITEM_CLASSES}
 							>
-								<button
-									type="button"
-									role="menuitem"
-									onClick={() => runAction(onEdit)}
-									className="flex w-full items-center px-3 py-1.5 text-left text-sm text-worklyst-text transition-colors hover:bg-worklyst-tiza-bg"
-								>
-									Editar
-								</button>
-								<button
-									type="button"
-									role="menuitem"
-									onClick={() => runAction(onArchive)}
-									className="flex w-full items-center px-3 py-1.5 text-left text-sm text-worklyst-text transition-colors hover:bg-worklyst-tiza-bg"
-								>
-									Archivar
-								</button>
-								<button
-									type="button"
-									role="menuitem"
-									onClick={() => runAction(onDelete)}
-									className="flex w-full items-center px-3 py-1.5 text-left text-sm text-red-600 transition-colors hover:bg-red-50"
-								>
-									Eliminar
-								</button>
-							</div>
-						)}
-					</div>
+								Editar
+							</button>
+							<button
+								type="button"
+								role="menuitem"
+								disabled={project.estado === "finished"}
+								onClick={() => runAction(onFinish)}
+								className={`${MENU_ITEM_CLASSES} disabled:cursor-not-allowed disabled:opacity-50`}
+							>
+								Finalizar
+							</button>
+							<button
+								type="button"
+								role="menuitem"
+								onClick={() => runAction(onDelete)}
+								className={`${MENU_ITEM_CLASSES} text-red-600 hover:bg-red-50`}
+							>
+								Eliminar
+							</button>
+						</div>
+					)}
 				</div>
 			</div>
 
-			<span
-				className={`inline-flex w-fit items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
-					STATUS_BADGE_CLASSES[project.status]
-				}`}
-			>
-				{STATUS_LABELS[project.status]}
-			</span>
-
 			<div className="min-w-0">
 				<h3 className="truncate text-[15px] font-bold text-worklyst-text">
-					{project.name}
+					{project.nombre}
 				</h3>
-				{project.description && (
+				{project.descripcion && (
 					<p
 						data-testid="project-description"
-						className="mt-1 line-clamp-2 text-xs text-worklyst-text-sub"
+						className="mt-1.5 line-clamp-2 text-xs leading-relaxed font-normal text-worklyst-text-sub"
 					>
-						{project.description}
+						{project.descripcion}
 					</p>
 				)}
 			</div>
 
-			<div className="space-y-2">
-				<div className="flex items-center justify-between gap-2">
-					<div className="flex -space-x-1.5">
-						{visibleMembers.map((member, index) => (
-							<div
-								key={member}
-								title={member}
-								style={{ zIndex: VISIBLE_MEMBERS - index }}
-								className={`flex size-6 items-center justify-center rounded-full border-2 border-worklyst-surface text-[9px] font-bold text-white ${avatarColor(
-									member,
-								)}`}
-							>
-								{avatarInitials(member)}
-							</div>
-						))}
-						{hiddenMembers > 0 && (
-							<div className="flex size-6 items-center justify-center rounded-full border-2 border-worklyst-surface bg-worklyst-tiza-bg text-[9px] font-bold text-worklyst-text-sub">
-								+{hiddenMembers}
-							</div>
-						)}
-					</div>
-					<span className="font-mono text-xs font-bold text-worklyst-text-sub">
-						{project.progress}%
+			{/* Footer separado con un divider sutil. */}
+			<div className="mt-auto border-t border-worklyst-border pt-3">
+				<p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-medium text-worklyst-text-sub">
+					<span>
+						Responsable:{" "}
+						<span data-testid="project-owner">{project.creadorId}</span>
 					</span>
-				</div>
-
-				<div
-					role="progressbar"
-					aria-label={`Progreso: ${project.progress}%`}
-					aria-valuenow={project.progress}
-					aria-valuemin={0}
-					aria-valuemax={100}
-					className="h-1.5 w-full overflow-hidden rounded-full bg-worklyst-tiza-bg"
-				>
-					<div
-						className={`h-full rounded-full transition-all ${progressBarColor(
-							project.progress,
-						)}`}
-						style={{ width: `${project.progress}%` }}
-					/>
-				</div>
+					{project.creadoEn && <span>Creado el {project.creadoEn}</span>}
+				</p>
 			</div>
 		</article>
 	);

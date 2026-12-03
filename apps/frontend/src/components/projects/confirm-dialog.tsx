@@ -1,11 +1,11 @@
-// Diálogo único de confirmación para archivar o eliminar (sin `confirm()` nativo).
+// Diálogo único de confirmación para finalizar o eliminar (sin `confirm()` nativo).
 import { useEffect, useRef } from "react";
 
 import { Button } from "#/components/common/button";
 
 interface ConfirmDialogProps {
 	open: boolean;
-	action: "archive" | "delete";
+	action: "finish" | "delete";
 	projectName: string;
 	pending: boolean;
 	error: string | null;
@@ -91,11 +91,11 @@ export function ConfirmDialog({
 	if (!open) return null;
 
 	const isDelete = action === "delete";
-	const title = isDelete ? "Eliminar proyecto" : "Archivar proyecto";
+	const title = isDelete ? "Eliminar proyecto" : "Finalizar proyecto";
 	const message = isDelete
 		? `"${projectName}" se eliminará permanentemente. Esta acción no se puede deshacer.`
-		: `"${projectName}" se quitará de tu espacio de trabajo.`;
-	const actionLabel = isDelete ? "Eliminar" : "Archivar";
+		: `"${projectName}" se marcará como finalizado.`;
+	const actionLabel = isDelete ? "Eliminar" : "Finalizar";
 
 	const handleConfirm = () => {
 		if (pending) return;
@@ -156,7 +156,7 @@ export function ConfirmDialog({
 							disabled={pending}
 							className="disabled:cursor-not-allowed disabled:opacity-60"
 						>
-							{pending ? "Archivando..." : actionLabel}
+							{pending ? "Finalizando..." : actionLabel}
 						</Button>
 					)}
 				</div>

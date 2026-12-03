@@ -4,7 +4,6 @@ import {
 	FolderOpen,
 	SearchX,
 	SlidersHorizontal,
-	X,
 } from "lucide-react";
 import { useEffect, useRef } from "react";
 
@@ -15,26 +14,22 @@ import { ConfirmDialog } from "#/components/projects/confirm-dialog";
 import { FiltersDrawer } from "#/components/projects/filters-drawer";
 import { ProjectCard } from "#/components/projects/project-card";
 import { ProjectFormModal } from "#/components/projects/project-form-modal";
-import { WorkspaceKpis } from "#/components/projects/workspace-kpis";
 import { useProjects } from "#/hooks/use-projects";
-import type { Project, ProjectChip } from "#/lib/projects/types";
+import type { Project } from "#/lib/projects/types";
 import { useAuthStore } from "#/stores/auth-store";
 
 export const Route = createFileRoute("/projects")({ component: ProjectsView });
 
-const CHIPS: { value: ProjectChip; label: string }[] = [
-	{ value: "todos", label: "Todos" },
-	{ value: "favoritos", label: "Favoritos" },
-	{ value: "nuevos", label: "Nuevos" },
-	{ value: "en_riesgo", label: "En riesgo" },
-];
-
 const GRID_SKELETON_KEYS = ["a", "b", "c", "d", "e", "f"];
 
-const CHIP_ACTIVE_CLASSES =
-	"border border-primary-600 bg-primary-600 text-white";
-const CHIP_INACTIVE_CLASSES =
-	"border border-worklyst-border bg-worklyst-surface text-worklyst-text-sub hover:bg-worklyst-tiza-bg";
+/** Bloque gris de placeholder dentro de una tarjeta esqueleto. */
+function SkeletonLine({ className }: { className: string }) {
+	return (
+		<div
+			className={`animate-pulse rounded-full bg-worklyst-tiza-bg ${className}`}
+		/>
+	);
+}
 
 function GridSkeleton() {
 	return (
@@ -43,11 +38,22 @@ function GridSkeleton() {
 			aria-busy="true"
 			className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3"
 		>
-			{GRID_SKELETON_KEYS.map((key) => (
+			{GRID_SKELETON_KEYS.map((key, index) => (
 				<div
 					key={key}
-					className="h-[188px] animate-pulse rounded-lg border border-worklyst-border bg-worklyst-surface"
-				/>
+					style={{ animationDelay: `${index * 50}ms` }}
+					className="anim-fade-up flex h-[188px] flex-col gap-3 rounded-lg border border-worklyst-border bg-worklyst-surface p-4 shadow-xs"
+				>
+					<div className="space-y-3">
+						<SkeletonLine className="h-4 w-20" />
+						<SkeletonLine className="h-4 w-3/4" />
+						<SkeletonLine className="h-3 w-full" />
+						<SkeletonLine className="h-3 w-2/3" />
+					</div>
+					<div className="mt-auto">
+						<SkeletonLine className="h-3 w-1/2" />
+					</div>
+				</div>
 			))}
 		</section>
 	);
@@ -57,12 +63,22 @@ function EmptyWorkspace({ onCreate }: { onCreate: () => void }) {
 	return (
 		<div
 			data-testid="empty-workspace"
-			className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-worklyst-border bg-worklyst-surface px-6 py-12 text-center"
+			className="anim-fade-up flex flex-col items-center gap-4 rounded-lg border border-dashed border-worklyst-border bg-worklyst-surface px-6 py-12 text-center"
 		>
-			<FolderOpen className="size-8 text-worklyst-text-sub" strokeWidth={1.5} />
-			<p className="text-sm font-medium text-worklyst-text">
-				Aún no hay proyectos
-			</p>
+			<div className="flex size-12 items-center justify-center rounded-full bg-worklyst-tiza-bg">
+				<FolderOpen
+					className="size-6 text-worklyst-text-sub"
+					strokeWidth={1.5}
+				/>
+			</div>
+			<div className="space-y-1">
+				<p className="text-sm font-semibold text-worklyst-text">
+					Aún no hay proyectos
+				</p>
+				<p className="text-xs font-normal text-worklyst-text-sub">
+					Crea el primero para empezar a organizar el trabajo de tu equipo.
+				</p>
+			</div>
 			<Button onClick={onCreate}>Nuevo proyecto</Button>
 		</div>
 	);
@@ -72,12 +88,19 @@ function EmptyResults({ onClear }: { onClear: () => void }) {
 	return (
 		<div
 			data-testid="empty-results"
-			className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-worklyst-border bg-worklyst-surface px-6 py-12 text-center"
+			className="anim-fade-up flex flex-col items-center gap-4 rounded-lg border border-dashed border-worklyst-border bg-worklyst-surface px-6 py-12 text-center"
 		>
-			<SearchX className="size-8 text-worklyst-text-sub" strokeWidth={1.5} />
-			<p className="text-sm font-medium text-worklyst-text">
-				No se encontraron proyectos
-			</p>
+			<div className="flex size-12 items-center justify-center rounded-full bg-worklyst-tiza-bg">
+				<SearchX className="size-6 text-worklyst-text-sub" strokeWidth={1.5} />
+			</div>
+			<div className="space-y-1">
+				<p className="text-sm font-semibold text-worklyst-text">
+					No se encontraron proyectos
+				</p>
+				<p className="text-xs font-normal text-worklyst-text-sub">
+					Ajusta la búsqueda o limpia los filtros para verlos todos.
+				</p>
+			</div>
 			<Button variant="brand" onClick={onClear}>
 				Limpiar filtros
 			</Button>
@@ -113,13 +136,10 @@ export function ProjectsView() {
 		listError,
 		load,
 		visibleProjects,
-		kpis,
 		isEmpty,
 		hasNoResults,
 		filters,
 		setSearch,
-		setChip,
-		setType,
 		setStatus,
 		activeRefinementCount,
 		clearFilters,
@@ -131,13 +151,9 @@ export function ProjectsView() {
 		openEditModal,
 		closeModal,
 		confirm,
-		openArchiveConfirm,
+		openFinishConfirm,
 		openDeleteConfirm,
 		closeConfirm,
-		favoritePendingId,
-		actionError,
-		dismissActionError,
-		toggleFavorite,
 		formPending,
 		formError,
 		submitForm,
@@ -193,19 +209,14 @@ export function ProjectsView() {
 		openEditModal(project);
 	};
 
-	const handleOpenArchive = (project: Project) => {
+	const handleOpenFinish = (project: Project) => {
 		rememberFocusOrigin(project.id);
-		openArchiveConfirm(project);
+		openFinishConfirm(project);
 	};
 
 	const handleOpenDelete = (project: Project) => {
 		rememberFocusOrigin(project.id);
 		openDeleteConfirm(project);
-	};
-
-	const handleToggleFavorite = (project: Project) => {
-		rememberFocusOrigin(project.id);
-		void toggleFavorite(project);
 	};
 
 	if (isGuest) {
@@ -226,60 +237,30 @@ export function ProjectsView() {
 			</HeaderSlot>
 
 			<header className="flex flex-col gap-1">
-				<h1 className="text-2xl font-extrabold text-worklyst-text md:text-3xl 2xl:text-4xl">
+				<h1 className="anim-fade-up text-2xl font-extrabold tracking-tight text-worklyst-text md:text-3xl 2xl:text-4xl">
 					Proyectos
 				</h1>
+				<p
+					style={{ animationDelay: "50ms" }}
+					className="anim-fade-up text-sm font-normal text-worklyst-text-sub"
+				>
+					Crea, organiza y da seguimiento al trabajo de tu equipo.
+				</p>
 			</header>
 
-			{actionError && (
-				<div
-					role="alert"
-					className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600"
-				>
-					<span>{actionError}</span>
-					<button
-						type="button"
-						aria-label="Descartar aviso"
-						onClick={dismissActionError}
-						className="flex size-6 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-red-100"
-					>
-						<X className="size-4" />
-					</button>
-				</div>
-			)}
-
-			<section className="mt-5 flex flex-col gap-4">
+			<section className="mt-6 flex flex-col gap-4">
 				<div className="flex flex-wrap items-center justify-between gap-3">
-					<h2 className="text-base font-bold text-worklyst-text md:text-lg">
+					<h2 className="text-base font-semibold text-worklyst-text md:text-lg">
 						Espacio de trabajo
 					</h2>
 				</div>
 
 				<div className="flex items-center gap-2 overflow-x-auto pb-1">
-					<div className="flex items-center gap-2">
-						{CHIPS.map((chip) => {
-							const active = filters.chip === chip.value;
-							return (
-								<button
-									key={chip.value}
-									type="button"
-									aria-pressed={active}
-									onClick={() => setChip(chip.value)}
-									className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
-										active ? CHIP_ACTIVE_CLASSES : CHIP_INACTIVE_CLASSES
-									}`}
-								>
-									{chip.label}
-								</button>
-							);
-						})}
-					</div>
-
 					<button
 						type="button"
 						aria-label="Filtros"
 						onClick={handleOpenDrawer}
-						className="ml-auto flex shrink-0 items-center gap-2 rounded-full border border-worklyst-border bg-worklyst-surface px-3 py-1.5 text-xs font-medium text-worklyst-text transition-colors hover:bg-worklyst-tiza-bg"
+						className="flex shrink-0 items-center gap-2 rounded-full border border-worklyst-border bg-worklyst-surface px-3.5 py-1.5 text-xs font-medium text-worklyst-text shadow-xs transition-[background-color,box-shadow,transform] duration-200 ease-[var(--ease-out)] hover:bg-worklyst-tiza-bg hover:shadow-sm active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/20"
 					>
 						<SlidersHorizontal className="size-4" />
 						<span>Filtros</span>
@@ -294,10 +275,6 @@ export function ProjectsView() {
 					</button>
 				</div>
 			</section>
-
-			<div className="mt-4">
-				<WorkspaceKpis stats={listStatus === "ready" ? kpis : null} />
-			</div>
 
 			<div
 				ref={gridRef}
@@ -321,14 +298,13 @@ export function ProjectsView() {
 
 				{listStatus === "ready" && !isEmpty && !hasNoResults && (
 					<div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3">
-						{visibleProjects.map((project) => (
+						{visibleProjects.map((project, index) => (
 							<ProjectCard
 								key={project.id}
 								project={project}
-								favoritePending={favoritePendingId === project.id}
-								onToggleFavorite={handleToggleFavorite}
+								index={index}
 								onEdit={handleOpenEdit}
-								onArchive={handleOpenArchive}
+								onFinish={handleOpenFinish}
 								onDelete={handleOpenDelete}
 							/>
 						))}
@@ -338,9 +314,7 @@ export function ProjectsView() {
 
 			<FiltersDrawer
 				open={drawerOpen}
-				type={filters.type}
 				status={filters.status}
-				onTypeChange={setType}
 				onStatusChange={setStatus}
 				onClear={clearFilters}
 				onClose={closeDrawer}
@@ -358,8 +332,8 @@ export function ProjectsView() {
 
 			<ConfirmDialog
 				open={confirm !== null}
-				action={confirm?.action ?? "archive"}
-				projectName={confirm?.project.name ?? ""}
+				action={confirm?.action ?? "finish"}
+				projectName={confirm?.project.nombre ?? ""}
 				pending={confirmPending}
 				error={confirmError}
 				onConfirm={confirmAction}

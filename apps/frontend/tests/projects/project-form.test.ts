@@ -10,16 +10,12 @@ import type { Project } from "#/lib/projects/types";
 function makeProject(overrides: Partial<Project> = {}): Project {
 	return {
 		id: "p1",
-		name: "Proyecto base",
-		description: "Descripción base",
-		template: "scrum",
-		phase: "Sprint 4",
-		status: "activo",
-		progress: 0,
-		members: [],
-		favorite: false,
-		createdAt: "2026-06-01",
-		dueDate: null,
+		nombre: "Proyecto base",
+		descripcion: "Descripción base",
+		estado: "active",
+		creadorId: "Ada Lovelace",
+		creadoEn: "2026-06-01",
+		actualizadoEn: "2026-06-01",
 		...overrides,
 	};
 }
@@ -43,24 +39,29 @@ describe("canSubmitProjectForm", () => {
 });
 
 describe("initialProjectFormValues", () => {
-	it("returns an empty form with Kanban for creation", () => {
+	it("returns an empty form for creation", () => {
 		expect(initialProjectFormValues()).toEqual({
-			name: "",
-			description: "",
-			template: "kanban",
+			nombre: "",
+			descripcion: "",
 		});
 	});
 
 	it("preloads the project fields for editing", () => {
 		const project = makeProject({
-			name: "Rediseño",
-			description: "Nueva marca",
-			template: "kanban",
+			nombre: "Rediseño",
+			descripcion: "Nueva marca",
 		});
 		expect(initialProjectFormValues(project)).toEqual({
-			name: "Rediseño",
-			description: "Nueva marca",
-			template: "kanban",
+			nombre: "Rediseño",
+			descripcion: "Nueva marca",
+		});
+	});
+
+	it("maps a null description to an empty string", () => {
+		const project = makeProject({ descripcion: null });
+		expect(initialProjectFormValues(project)).toEqual({
+			nombre: "Proyecto base",
+			descripcion: "",
 		});
 	});
 });

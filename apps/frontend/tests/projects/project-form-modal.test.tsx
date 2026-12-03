@@ -9,16 +9,12 @@ import type { Project, ProjectFormValues } from "#/lib/projects/types";
 function makeProject(overrides: Partial<Project> = {}): Project {
 	return {
 		id: "p1",
-		name: "Plataforma de pagos",
-		description: "Integración del checkout",
-		template: "scrum",
-		phase: "Sprint 4",
-		status: "activo",
-		progress: 40,
-		members: ["Ada Lovelace"],
-		favorite: false,
-		createdAt: "2026-01-01",
-		dueDate: null,
+		nombre: "Plataforma de pagos",
+		descripcion: "Integración del checkout",
+		estado: "active",
+		creadorId: "Ada Lovelace",
+		creadoEn: "2026-01-01",
+		actualizadoEn: "2026-01-02",
 		...overrides,
 	};
 }
@@ -64,19 +60,13 @@ afterEach(() => {
 });
 
 describe("ProjectFormModal modes", () => {
-	it("renders the create mode with an empty Kanban form", () => {
+	it("renders the create mode with an empty form", () => {
 		renderModal();
 
 		expect(screen.getByRole("dialog", { name: "Nuevo proyecto" })).toBeTruthy();
 		expect(screen.getByRole("button", { name: "Crear proyecto" })).toBeTruthy();
 		expect(nameInput().value).toBe("");
 		expect(descriptionInput().value).toBe("");
-		expect(
-			(screen.getByRole("radio", { name: "Kanban" }) as HTMLInputElement).checked,
-		).toBe(true);
-		expect(
-			(screen.getByRole("radio", { name: "Scrum" }) as HTMLInputElement).checked,
-		).toBe(false);
 	});
 
 	it("renders the edit mode prefilled with the project values", () => {
@@ -88,9 +78,6 @@ describe("ProjectFormModal modes", () => {
 		expect(screen.getByRole("button", { name: "Guardar cambios" })).toBeTruthy();
 		expect(nameInput().value).toBe("Plataforma de pagos");
 		expect(descriptionInput().value).toBe("Integración del checkout");
-		expect(
-			(screen.getByRole("radio", { name: "Scrum" }) as HTMLInputElement).checked,
-		).toBe(true);
 	});
 });
 
@@ -132,19 +119,17 @@ describe("ProjectFormModal validation", () => {
 });
 
 describe("ProjectFormModal submission", () => {
-	it("submits the typed values with the chosen template", async () => {
+	it("submits the typed name and description", async () => {
 		const user = userEvent.setup();
 		const { onSubmit } = renderModal();
 
 		await user.type(nameInput(), "Nuevo proyecto");
 		await user.type(descriptionInput(), "Detalles del proyecto");
-		await user.click(screen.getByRole("radio", { name: "Scrum" }));
 		await user.click(screen.getByRole("button", { name: "Crear proyecto" }));
 
 		expect(onSubmit).toHaveBeenCalledWith({
-			name: "Nuevo proyecto",
-			description: "Detalles del proyecto",
-			template: "scrum",
+			nombre: "Nuevo proyecto",
+			descripcion: "Detalles del proyecto",
 		});
 	});
 

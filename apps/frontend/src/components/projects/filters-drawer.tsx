@@ -1,33 +1,23 @@
-// Panel lateral de refinamientos: grupos de selección única y limpieza.
+// Panel lateral de refinamientos: grupo de estado, selección única y limpieza.
 import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
 
-import type {
-	ProjectStatusFilter,
-	ProjectTypeFilter,
-} from "#/lib/projects/types";
+import type { ProjectFilters } from "#/lib/projects/types";
 
 interface FiltersDrawerProps {
 	open: boolean;
-	type: ProjectTypeFilter;
-	status: ProjectStatusFilter;
-	onTypeChange: (type: ProjectTypeFilter) => void;
-	onStatusChange: (status: ProjectStatusFilter) => void;
+	status: ProjectFilters["status"];
+	onStatusChange: (status: ProjectFilters["status"]) => void;
 	onClear: () => void;
 	onClose: () => void;
 }
 
-const TYPE_OPTIONS: { value: ProjectTypeFilter; label: string }[] = [
-	{ value: "todos", label: "Todos" },
-	{ value: "kanban", label: "Kanban" },
-	{ value: "scrum", label: "Scrum" },
-];
+type StatusOption = ProjectFilters["status"];
 
-const STATUS_OPTIONS: { value: ProjectStatusFilter; label: string }[] = [
+const STATUS_OPTIONS: { value: StatusOption; label: string }[] = [
 	{ value: "todos", label: "Todos" },
-	{ value: "activo", label: "Activo" },
-	{ value: "en riesgo", label: "En riesgo" },
-	{ value: "completado", label: "Completado" },
+	{ value: "active", label: "Activo" },
+	{ value: "finished", label: "Finalizado" },
 ];
 
 const FOCUSABLE_SELECTOR =
@@ -35,9 +25,7 @@ const FOCUSABLE_SELECTOR =
 
 export function FiltersDrawer({
 	open,
-	type,
 	status,
-	onTypeChange,
 	onStatusChange,
 	onClear,
 	onClose,
@@ -111,7 +99,7 @@ export function FiltersDrawer({
 				tabIndex={-1}
 				data-testid="filters-overlay"
 				onClick={onClose}
-				className="absolute inset-0 cursor-default bg-slate-900/40"
+				className="anim-fade absolute inset-0 cursor-default bg-slate-900/40 backdrop-blur-sm"
 			/>
 
 			<div
@@ -120,7 +108,7 @@ export function FiltersDrawer({
 				aria-modal="true"
 				aria-label="Filtros"
 				tabIndex={-1}
-				className="absolute inset-y-0 right-0 flex w-full flex-col overflow-y-auto border-l border-worklyst-border bg-worklyst-surface shadow-xl outline-none md:w-80"
+				className="anim-slide-right absolute inset-y-0 right-0 flex w-full flex-col overflow-y-auto border-l border-worklyst-border bg-worklyst-surface shadow-xl outline-none md:w-80"
 			>
 				<header className="flex items-center justify-between border-b border-worklyst-border px-5 py-4">
 					<h2 className="text-base font-bold text-worklyst-text">Filtros</h2>
@@ -128,7 +116,7 @@ export function FiltersDrawer({
 						type="button"
 						aria-label="Cerrar panel de filtros"
 						onClick={onClose}
-						className="flex size-8 items-center justify-center rounded-md text-worklyst-text-sub transition-colors hover:bg-worklyst-tiza-bg"
+						className="flex size-8 items-center justify-center rounded-md text-worklyst-text-sub transition-[background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-worklyst-tiza-bg active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/20"
 					>
 						<X className="size-4" />
 					</button>
@@ -137,34 +125,12 @@ export function FiltersDrawer({
 				<div className="flex flex-1 flex-col gap-6 p-5">
 					<fieldset className="space-y-1">
 						<legend className="mb-1 text-[11px] font-bold tracking-wider text-worklyst-text-sub uppercase">
-							Tipo
-						</legend>
-						{TYPE_OPTIONS.map((option) => (
-							<label
-								key={option.value}
-								className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 text-sm text-worklyst-text transition-colors hover:bg-worklyst-tiza-bg"
-							>
-								<input
-									type="radio"
-									name="project-type"
-									value={option.value}
-									checked={type === option.value}
-									onChange={() => onTypeChange(option.value)}
-									className="size-4 accent-primary-600"
-								/>
-								{option.label}
-							</label>
-						))}
-					</fieldset>
-
-					<fieldset className="space-y-1">
-						<legend className="mb-1 text-[11px] font-bold tracking-wider text-worklyst-text-sub uppercase">
 							Estado
 						</legend>
 						{STATUS_OPTIONS.map((option) => (
 							<label
 								key={option.value}
-								className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 text-sm text-worklyst-text transition-colors hover:bg-worklyst-tiza-bg"
+								className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 text-sm text-worklyst-text transition-colors duration-150 hover:bg-worklyst-tiza-bg"
 							>
 								<input
 									type="radio"
@@ -184,7 +150,7 @@ export function FiltersDrawer({
 					<button
 						type="button"
 						onClick={onClear}
-						className="w-full rounded-lg border border-worklyst-border bg-white px-4 py-2 text-sm font-medium text-worklyst-text transition-colors hover:bg-worklyst-tiza-bg"
+						className="w-full rounded-lg border border-worklyst-border bg-white px-4 py-2 text-sm font-medium text-worklyst-text transition-[background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-worklyst-tiza-bg active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/20"
 					>
 						Limpiar filtros
 					</button>

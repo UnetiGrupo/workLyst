@@ -4,19 +4,12 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { FiltersDrawer } from "#/components/projects/filters-drawer";
-import type {
-	ProjectStatusFilter,
-	ProjectTypeFilter,
-} from "#/lib/projects/types";
+import type { ProjectFilters } from "#/lib/projects/types";
 
-function renderDrawer(
-	props: {
-		type?: ProjectTypeFilter;
-		status?: ProjectStatusFilter;
-	} = {},
-) {
+type StatusValue = ProjectFilters["status"];
+
+function renderDrawer(props: { status?: StatusValue } = {}) {
 	const handlers = {
-		onTypeChange: vi.fn(),
 		onStatusChange: vi.fn(),
 		onClear: vi.fn(),
 		onClose: vi.fn(),
@@ -24,16 +17,11 @@ function renderDrawer(
 	render(
 		<FiltersDrawer
 			open
-			type={props.type ?? "todos"}
 			status={props.status ?? "todos"}
 			{...handlers}
 		/>,
 	);
 	return handlers;
-}
-
-function typeGroup() {
-	return within(screen.getByRole("group", { name: "Tipo" }));
 }
 
 function statusGroup() {
@@ -45,19 +33,13 @@ function radio(group: ReturnType<typeof within>, name: string) {
 }
 
 function ControlledDrawer() {
-	const [type, setType] = useState<ProjectTypeFilter>("kanban");
-	const [status, setStatus] = useState<ProjectStatusFilter>("activo");
+	const [status, setStatus] = useState<StatusValue>("active");
 	return (
 		<FiltersDrawer
 			open
-			type={type}
 			status={status}
-			onTypeChange={setType}
 			onStatusChange={setStatus}
-			onClear={() => {
-				setType("todos");
-				setStatus("todos");
-			}}
+			onClear={() => setStatus("todos")}
 			onClose={() => {}}
 		/>
 	);
@@ -72,9 +54,7 @@ function TriggerHarness() {
 			</button>
 			<FiltersDrawer
 				open={open}
-				type="todos"
 				status="todos"
-				onTypeChange={() => {}}
 				onStatusChange={() => {}}
 				onClear={() => {}}
 				onClose={() => setOpen(false)}
@@ -88,41 +68,34 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-describe("FiltersDrawer groups", () => {
-	it("defaults both groups to Todos", () => {
+describe("FiltersDrawer group", () => {
+	it("defaults the status group to Todos", () => {
 		renderDrawer();
 
-		expect(radio(typeGroup(), "Todos").checked).toBe(true);
 		expect(radio(statusGroup(), "Todos").checked).toBe(true);
 	});
 
-	it("reflects the single selected option of each group", () => {
-		renderDrawer({ type: "scrum", status: "en riesgo" });
+	it("reflects the single selected option", () => {
+		renderDrawer({ status: "finished" });
 
-		expect(radio(typeGroup(), "Scrum").checked).toBe(true);
-		expect(radio(typeGroup(), "Kanban").checked).toBe(false);
-		expect(radio(statusGroup(), "En riesgo").checked).toBe(true);
-		expect(radio(statusGroup(), "Completado").checked).toBe(false);
+		expect(radio(statusGroup(), "Finalizado").checked).toBe(true);
+		expect(radio(statusGroup(), "Activo").checked).toBe(false);
 	});
 
 	it("notifies the parent on every selection", async () => {
 		const user = userEvent.setup();
 		const handlers = renderDrawer();
 
-		await user.click(radio(typeGroup(), "Kanban"));
-		expect(handlers.onTypeChange).toHaveBeenCalledWith("kanban");
-
-		await user.click(radio(statusGroup(), "Completado"));
-		expect(handlers.onStatusChange).toHaveBeenCalledWith("completado");
+		await user.click(radio(statusGroup(), "Finalizado"));
+		expect(handlers.onStatusChange).toHaveBeenCalledWith("finished");
 	});
 
-	it("clears both groups back to Todos", async () => {
+	it("clears the group back to Todos", async () => {
 		const user = userEvent.setup();
 		render(<ControlledDrawer />);
 
 		await user.click(screen.getByRole("button", { name: "Limpiar filtros" }));
 
-		expect(radio(typeGroup(), "Todos").checked).toBe(true);
 		expect(radio(statusGroup(), "Todos").checked).toBe(true);
 	});
 });

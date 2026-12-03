@@ -48,6 +48,84 @@
   box-sizing: border-box;
 }
 
+/* Curvas de easing personalizadas: ease-out fuerte para entradas e
+   interacciones, ease-in-out para movimiento en pantalla. */
+:root {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+/* Keyframes de entrada: solo transform y opacity (compositor, sin layout).
+   Nunca se anima desde scale(0): se parte de scale(0.95) + opacity 0. */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+}
+
+/* Los modales no están anclados a un trigger: origin center (default). */
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+}
+
+@keyframes slide-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(100%);
+  }
+}
+
+/* Entradas animadas. `backwards` mantiene el estado inicial durante el delay
+   del stagger y libera transform al terminar para no bloquear el hover. */
+.anim-fade {
+  animation: fade-in 200ms var(--ease-out) backwards;
+}
+
+.anim-fade-up {
+  animation: fade-up 300ms var(--ease-out) backwards;
+}
+
+.anim-pop {
+  animation: pop-in 200ms var(--ease-out) backwards;
+}
+
+.anim-modal {
+  animation: modal-in 250ms var(--ease-out) backwards;
+}
+
+.anim-slide-right {
+  animation: slide-in-right 300ms var(--ease-out) backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Movimiento reducido: solo desvanecido, sin desplazamientos ni delays. */
+  .anim-fade-up,
+  .anim-pop,
+  .anim-modal,
+  .anim-slide-right {
+    animation-name: fade-in;
+    animation-duration: 200ms;
+    animation-delay: 0ms;
+  }
+}
+
 html,
 body,
 #app {
