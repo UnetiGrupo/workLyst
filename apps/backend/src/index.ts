@@ -23,6 +23,7 @@ import rutasUsuarios from './routes/userRoutes';
 import rutasTareas from './routes/taskRoutes';
 import rutasGrupos from './routes/groupRoutes';
 import rutasEstatusTareas from './routes/taskStatusRoutes';
+import rutasAgent from './routes/agentRoutes';
 import { inicializarTablas } from './config/database/init';
 import swaggerUi from 'swagger-ui-express';
 import { swaggerSpec } from './config/swagger';
@@ -45,6 +46,7 @@ app.use('/api/users', rutasUsuarios);
 app.use('/api/tasks', rutasTareas);
 app.use('/api/groups', rutasGrupos);
 app.use('/api/task-statuses', rutasEstatusTareas);
+app.use('/api/agent', rutasAgent);
 
 app.listen(puerto, () => {
     console.log(`Servidor escuchando en http://localhost:${puerto}`);

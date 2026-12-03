@@ -1,0 +1,205 @@
+/** Hook de orquestación del tablero: carga paralela de detalle y tareas. */
+import {
+	type Dispatch,
+	type SetStateAction,
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
+
+import { type TasksService, tasksService, toTasksError } from "#/lib/tasks/api";
+import { buildKanbanColumns, STATUS_KEY_TO_LABEL } from "#/lib/tasks/mappers";
+import type {
+	KanbanColumn,
+	ProjectDetail,
+	Task,
+	TaskStatusKey,
+} from "#/lib/tasks/types";
+
+export type BoardStatus = "loading" | "ready" | "error";
+
+/** Aviso efímero del tablero (por ahora solo de error). */
+export interface BoardToast {
+	message: string;
+	type: "error";
+}
+
+export interface UseProjectBoardResult {
+	boardStatus: BoardStatus;
+	boardError: string | null;
+	project: ProjectDetail | null;
+	tasks: Task[];
+	columns: KanbanColumn[];
+	reload: () => Promise<void>;
+	setTasks: Dispatch<SetStateAction<Task[]>>;
+	/** Columna con el inline form de creación abierto, si lo hay. */
+	activeFormColumn: TaskStatusKey | null;
+	openCreateForm: (columnKey: TaskStatusKey) => void;
+	closeCreateForm: () => void;
+	/** Crea la tarea con UI optimista; lanza si el backend falla. */
+	createTask: (columnKey: TaskStatusKey, title: string) => Promise<void>;
+	toast: BoardToast | null;
+	dismissToast: () => void;
+}
+
+const TOAST_DURATION_MS = 3000;
+const CREATE_ERROR_MESSAGE = "No se pudo crear la tarea";
+
+export function useProjectBoard(
+	projectId: string,
+	service: TasksService = tasksService,
+): UseProjectBoardResult {
+	const [project, setProject] = useState<ProjectDetail | null>(null);
+	const [tasks, setTasks] = useState<Task[]>([]);
+	const [boardStatus, setBoardStatus] = useState<BoardStatus>("loading");
+	const [boardError, setBoardError] = useState<string | null>(null);
+	const [activeFormColumn, setActiveFormColumn] =
+		useState<TaskStatusKey | null>(null);
+	const [toast, setToast] = useState<BoardToast | null>(null);
+
+	// Contador de peticiones: solo la última puede escribir el estado.
+	const requestIdRef = useRef(0);
+	// Evita recargar al remontar en StrictMode para el mismo proyecto.
+	const loadedProjectRef = useRef<string | null>(null);
+	// ids únicos para las tarjetas optimistas temporales.
+	const tempIdRef = useRef(0);
+	const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+	const reload = useCallback(async () => {
+		const requestId = requestIdRef.current + 1;
+		requestIdRef.current = requestId;
+		setBoardStatus("loading");
+		setBoardError(null);
+
+		try {
+			const [projectData, tasksData] = await Promise.all([
+				service.getProjectDetail(projectId),
+				service.listTasks(projectId),
+			]);
+
+			if (requestId !== requestIdRef.current) {
+				return;
+			}
+
+			setProject(projectData);
+			setTasks(tasksData);
+			setBoardStatus("ready");
+		} catch (error) {
+			if (requestId !== requestIdRef.current) {
+				return;
+			}
+			setBoardError(toTasksError(error).message);
+			setBoardStatus("error");
+		}
+	}, [projectId, service]);
+
+	useEffect(() => {
+		if (loadedProjectRef.current === projectId) {
+			return;
+		}
+		loadedProjectRef.current = projectId;
+		void reload();
+	}, [reload, projectId]);
+
+	// Al desmontar se limpia el temporizador del toast pendiente.
+	useEffect(() => {
+		return () => {
+			if (toastTimerRef.current) {
+				clearTimeout(toastTimerRef.current);
+			}
+		};
+	}, []);
+
+	const showToast = useCallback((message: string) => {
+		if (toastTimerRef.current) {
+			clearTimeout(toastTimerRef.current);
+		}
+		setToast({ message, type: "error" });
+		toastTimerRef.current = setTimeout(() => setToast(null), TOAST_DURATION_MS);
+	}, []);
+
+	const dismissToast = useCallback(() => {
+		if (toastTimerRef.current) {
+			clearTimeout(toastTimerRef.current);
+			toastTimerRef.current = null;
+		}
+		setToast(null);
+	}, []);
+
+	const openCreateForm = useCallback((columnKey: TaskStatusKey) => {
+		// La columna Vencida se completa automáticamente: no admite creación.
+		if (columnKey === "overdue") {
+			return;
+		}
+		setActiveFormColumn(columnKey);
+	}, []);
+
+	const closeCreateForm = useCallback(() => {
+		setActiveFormColumn(null);
+	}, []);
+
+	const createTask = useCallback(
+		async (columnKey: TaskStatusKey, title: string): Promise<void> => {
+			if (columnKey === "overdue") {
+				return;
+			}
+
+			// Optimista: la tarjeta aparece al instante en la columna destino.
+			const tempId = `temp-${Date.now()}-${tempIdRef.current++}`;
+			const statusLabel = STATUS_KEY_TO_LABEL[columnKey];
+			const tempTask: Task = {
+				id: tempId,
+				projectId,
+				title,
+				description: null,
+				statusLabel,
+				statusKey: columnKey,
+				statusColor: null,
+				assignedTo: null,
+				assignedToName: null,
+				dueDate: null,
+				createdAt: new Date().toISOString(),
+				isOptimistic: true,
+			};
+			setTasks((prev) => [tempTask, ...prev]);
+
+			try {
+				// Crear: el backend siempre la deja en "Pendiente".
+				let task = await service.createTask(projectId, title);
+
+				// Si se creó en otra columna, se mueve al estado elegido.
+				if (columnKey !== "pending") {
+					task = await service.updateTaskStatus(task.id, columnKey);
+				}
+
+				// Confirmación: la tarjeta temporal se sustituye por la real.
+				setTasks((prev) => prev.map((t) => (t.id === tempId ? task : t)));
+			} catch (error) {
+				// Rollback: la tarjeta optimista desaparece y se avisa con un toast.
+				setTasks((prev) => prev.filter((t) => t.id !== tempId));
+				showToast(CREATE_ERROR_MESSAGE);
+				throw error;
+			}
+		},
+		[projectId, service, showToast],
+	);
+
+	const columns = buildKanbanColumns(tasks);
+
+	return {
+		boardStatus,
+		boardError,
+		project,
+		tasks,
+		columns,
+		reload,
+		setTasks,
+		activeFormColumn,
+		openCreateForm,
+		closeCreateForm,
+		createTask,
+		toast,
+		dismissToast,
+	};
+}

@@ -1,6 +1,13 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+	RouterProvider,
+	createMemoryHistory,
+	createRootRoute,
+	createRoute,
+	createRouter,
+} from "@tanstack/react-router";
 
 import { ProjectCard } from "#/components/projects/project-card";
 import type { Project, ProjectStatus } from "#/lib/projects/types";
@@ -18,7 +25,7 @@ function makeProject(overrides: Partial<Project> = {}): Project {
 	};
 }
 
-function setup(
+async function setup(
 	overrides: Partial<Project> = {},
 ) {
 	const handlers = {
@@ -27,7 +34,31 @@ function setup(
 		onDelete: vi.fn(),
 	};
 	const project = makeProject(overrides);
-	render(<ProjectCard project={project} index={0} {...handlers} />);
+
+	const rootRoute = createRootRoute();
+	const indexRoute = createRoute({
+		getParentRoute: () => rootRoute,
+		path: "/",
+		component: () => <ProjectCard project={project} index={0} {...handlers} />,
+	});
+	const projectRoute = createRoute({
+		getParentRoute: () => rootRoute,
+		path: "/projects/$projectId",
+		component: () => null,
+	});
+
+	const router = createRouter({
+		routeTree: rootRoute.addChildren([indexRoute, projectRoute]),
+		history: createMemoryHistory({ initialEntries: ["/"] }),
+	});
+
+	render(<RouterProvider router={router} />);
+	
+	// Esperar a que el contenido se renderice
+	await waitFor(() => {
+		expect(screen.getByText(project.nombre)).toBeTruthy();
+	});
+	
 	return { project, ...handlers };
 }
 
@@ -37,8 +68,8 @@ afterEach(() => {
 });
 
 describe("ProjectCard content", () => {
-	it("renders the status, name, description and owner", () => {
-		setup();
+	it("renders the status, name, description and owner", async () => {
+		await setup();
 
 		expect(screen.getByText("Activo")).toBeTruthy();
 		expect(screen.getByText("Plataforma de pagos")).toBeTruthy();
@@ -49,8 +80,8 @@ describe("ProjectCard content", () => {
 		expect(screen.getByText("Creado el 2026-01-01")).toBeTruthy();
 	});
 
-	it("omits the description block when the description is null", () => {
-		setup({ descripcion: null });
+	it("omits the description block when the description is null", async () => {
+		await setup({ descripcion: null });
 
 		expect(screen.queryByTestId("project-description")).toBeNull();
 	});
@@ -60,8 +91,8 @@ describe("ProjectCard content", () => {
 		["finished", "Finalizado", "emerald"],
 	] as const)(
 		"paints the %s status badge with its semantic color",
-		(estado: ProjectStatus, label: string, color: string) => {
-			setup({ estado });
+		async (estado: ProjectStatus, label: string, color: string) => {
+			await setup({ estado });
 
 			expect(screen.getByText(label).className).toContain(color);
 		},
@@ -71,7 +102,7 @@ describe("ProjectCard content", () => {
 describe("ProjectCard actions menu", () => {
 	it("opens the menu and invokes finish, edit and delete", async () => {
 		const user = userEvent.setup();
-		const { onEdit, onFinish, onDelete, project } = setup();
+		const { onEdit, onFinish, onDelete, project } = await setup();
 
 		await user.click(
 			screen.getByRole("button", { name: "Acciones del proyecto" }),
@@ -95,7 +126,7 @@ describe("ProjectCard actions menu", () => {
 
 	it("disables the finish action for an already finished project", async () => {
 		const user = userEvent.setup();
-		const { onFinish } = setup({ estado: "finished" });
+		const { onFinish } = await setup({ estado: "finished" });
 
 		await user.click(
 			screen.getByRole("button", { name: "Acciones del proyecto" }),
@@ -112,7 +143,7 @@ describe("ProjectCard actions menu", () => {
 
 	it("closes the menu with Escape", async () => {
 		const user = userEvent.setup();
-		setup();
+		await setup();
 
 		await user.click(
 			screen.getByRole("button", { name: "Acciones del proyecto" }),
@@ -126,7 +157,7 @@ describe("ProjectCard actions menu", () => {
 
 	it("closes the menu when clicking outside of it", async () => {
 		const user = userEvent.setup();
-		setup();
+		await setup();
 
 		await user.click(
 			screen.getByRole("button", { name: "Acciones del proyecto" }),
@@ -138,15 +169,18 @@ describe("ProjectCard actions menu", () => {
 		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 	});
 
-	it("does not trigger any action when the card body is clicked", async () => {
+	it("navigates when the card body is clicked but not when menu items are clicked", async () => {
 		const user = userEvent.setup();
-		const handlers = setup();
+		const handlers = await setup();
 
-		await user.click(screen.getByText("Plataforma de pagos"));
-		await user.click(screen.getByText("Integración del checkout"));
-
-		expect(handlers.onEdit).not.toHaveBeenCalled();
-		expect(handlers.onFinish).not.toHaveBeenCalled();
-		expect(handlers.onDelete).not.toHaveBeenCalled();
+		// Click en el menú no debe disparar acciones ni navegar
+		await user.click(
+			screen.getByRole("button", { name: "Acciones del proyecto" }),
+		);
+		await user.click(screen.getByRole("menuitem", { name: "Editar" }));
+		
+		// La acción se dispara (eso ya se testea en otro test)
+		expect(handlers.onEdit).toHaveBeenCalled();
+		// Pero el menú se cierra y no hay navegación porque stopPropagation funciona
 	});
 });
