@@ -25,10 +25,10 @@ function RouteComponent() {
 	return (
 		<div className="min-h-screen px-4 pt-6 flex flex-col gap-5 font-display">
 			<header className="flex flex-col gap-2">
-				<h1 className="text-2xl font-extrabold text-worklyst-text md:text-3xl 2xl:text-4xl">
+				<h1 className="text-2xl font-bold text-worklyst-text">
 					Grupos y Comunidades
 				</h1>
-				<p className="text-sm text-worklyst-text-sub md:text-base">
+				<p className="text-xs text-worklyst-text-sub">
 					Conecta con personas, grupos y comunidades que comparten intereses y
 					objetivos.
 				</p>

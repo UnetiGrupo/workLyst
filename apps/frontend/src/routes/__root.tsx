@@ -8,7 +8,6 @@ import {
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 import { useEffect, useRef, useState } from "react";
 import { BottomNav } from "#/components/layout/bottom-nav";
-import { Header, HeaderActionsProvider } from "#/components/layout/header";
 import { Sidebar } from "#/components/layout/sidebar";
 import { AgentChatButton } from "#/components/agent/agent-chat-button";
 import { useAuthStore } from "#/stores/auth-store";
@@ -74,15 +73,14 @@ function RootDocument({ children }: { children: React.ReactNode }) {
 			</head>
 			<body className="flex h-dvh">
 				{isBooted ? (
-					<HeaderActionsProvider>
+					<>
 						{showLayout && <Sidebar />}
 						<div className="flex flex-1 flex-col overflow-y-auto">
-							{showLayout && <Header />}
 							<main className="flex-1">{children}</main>
 						</div>
 						{showLayout && <BottomNav />}
 						{showLayout && <AgentChatButton />}
-					</HeaderActionsProvider>
+					</>
 				) : (
 					<LoadingScreen />
 				)}

@@ -12,7 +12,7 @@ export function Greeting({
 	return (
 		<section className="space-y-1 mb-4 md:mb-6 md:mt-2">
 			<div className="flex items-center gap-3">
-				<h2 className="text-2xl font-extrabold text-worklyst-text md:text-3xl 2xl:text-4xl">
+				<h2 className="text-2xl font-bold text-worklyst-text">
 					¡Hola, {userName}!
 				</h2>
 				<span className="flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-600">
@@ -20,7 +20,7 @@ export function Greeting({
 					Activo
 				</span>
 			</div>
-			<p className="text-sm text-worklyst-text-sub md:text-base">
+			<p className="text-xs text-worklyst-text-sub">
 				Tienes{" "}
 				<span className="font-semibold text-worklyst-text">
 					{criticalTasksCount} tareas críticas
