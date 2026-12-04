@@ -1,9 +1,8 @@
 // Vista del tablero Kanban de un proyecto: solo renderiza el estado del hook.
-import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
+import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { ArrowLeft, UserRound, Users } from "lucide-react";
 
 import { Button } from "#/components/common/button";
-import { HeaderSlot } from "#/components/layout/header";
 import { KanbanColumn } from "#/components/tasks/kanban-column";
 import { useProjectBoard } from "#/hooks/use-project-board";
 import type { ProjectDetail, TaskStatusKey } from "#/lib/tasks/types";
@@ -103,7 +102,7 @@ function BoardHeader({ project }: { project: ProjectDetail }) {
 	return (
 		<header className="anim-fade-up flex flex-col gap-3">
 			<div className="flex flex-wrap items-center gap-3">
-				<h1 className="text-2xl font-extrabold tracking-tight text-worklyst-text md:text-3xl">
+				<h1 className="text-2xl font-bold tracking-tight text-worklyst-text">
 					{project.nombre}
 				</h1>
 				<span
@@ -198,22 +197,6 @@ function ProjectBoardView() {
 
 	return (
 		<div className="mx-auto w-full max-w-7xl px-4 py-4 font-display text-worklyst-text md:px-6 lg:px-8">
-			{boardStatus === "ready" && project && (
-				<HeaderSlot>
-					<Link
-						to="/projects"
-						className="flex items-center gap-1.5 text-sm font-semibold text-worklyst-text-sub transition-colors hover:text-worklyst-text"
-					>
-						<ArrowLeft className="size-4" strokeWidth={1.5} />
-						Proyectos
-					</Link>
-					<span className="text-worklyst-text-sub">/</span>
-					<span className="text-sm font-semibold text-worklyst-text">
-						{project.nombre}
-					</span>
-				</HeaderSlot>
-			)}
-
 			{boardStatus === "loading" && <BoardHeaderSkeleton />}
 
 			{boardStatus === "error" && <BoardError message={boardError} />}

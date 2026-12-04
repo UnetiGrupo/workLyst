@@ -3,17 +3,16 @@ import {
 	AlertTriangle,
 	FolderOpen,
 	SearchX,
-	SlidersHorizontal,
 } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "#/components/common/button";
+import { Pill } from "#/components/common/pill";
 import { SearchBar } from "#/components/common/search-bar";
-import { HeaderSlot } from "#/components/layout/header";
 import { ConfirmDialog } from "#/components/projects/confirm-dialog";
-import { FiltersDrawer } from "#/components/projects/filters-drawer";
 import { ProjectCard } from "#/components/projects/project-card";
 import { ProjectFormModal } from "#/components/projects/project-form-modal";
+import { ProjectList } from "#/components/projects/project-list";
 import { useProjects } from "#/hooks/use-projects";
 import type { Project } from "#/lib/projects/types";
 import { useAuthStore } from "#/stores/auth-store";
@@ -42,7 +41,7 @@ function GridSkeleton() {
 				<div
 					key={key}
 					style={{ animationDelay: `${index * 50}ms` }}
-					className="anim-fade-up flex h-[188px] flex-col gap-3 rounded-lg border border-worklyst-border bg-worklyst-surface p-4 shadow-xs"
+					className="anim-fade-up flex h-47 flex-col gap-3 rounded-lg border border-worklyst-border bg-worklyst-surface p-4 shadow-xs"
 				>
 					<div className="space-y-3">
 						<SkeletonLine className="h-4 w-20" />
@@ -137,17 +136,14 @@ export function ProjectsView() {
 		listStatus,
 		listError,
 		load,
+		projects,
 		visibleProjects,
 		isEmpty,
 		hasNoResults,
 		filters,
 		setSearch,
 		setStatus,
-		activeRefinementCount,
 		clearFilters,
-		drawerOpen,
-		openDrawer,
-		closeDrawer,
 		modal,
 		openCreateModal,
 		openEditModal,
@@ -164,13 +160,36 @@ export function ProjectsView() {
 		confirmAction,
 	} = useProjects();
 
+	// Configuración de pills de filtro
+	const filterPills = [
+		{ value: "todos" as const, label: "Todos" },
+		{ value: "active" as const, label: "Activos" },
+		{ value: "finished" as const, label: "Completados" },
+	];
+
+	// Conteos por estado para mostrar en los pills
+	const projectCounts = useMemo(() => {
+		const counts = {
+			todos: projects.length,
+			active: 0,
+			finished: 0,
+		};
+		for (const project of projects) {
+			counts[project.estado]++;
+		}
+		return counts;
+	}, [projects]);
+
+	// Modo de vista (grid/lista)
+	const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+
 	const gridRef = useRef<HTMLDivElement>(null);
 	const focusOriginRef = useRef<{
 		element: HTMLElement | null;
 		projectId: string | null;
 	}>({ element: null, projectId: null });
 
-	const overlayOpen = drawerOpen || modal !== null || confirm !== null;
+	const overlayOpen = modal !== null || confirm !== null;
 
 	// Tras una mutación o el cierre de un overlay devuelve el foco al disparador
 	// si sigue en el DOM; si la tarjeta desapareció o dejó de cumplir los
@@ -199,11 +218,6 @@ export function ProjectsView() {
 	const handleOpenCreate = () => {
 		rememberFocusOrigin();
 		openCreateModal();
-	};
-
-	const handleOpenDrawer = () => {
-		rememberFocusOrigin();
-		openDrawer();
 	};
 
 	const handleOpenEdit = (project: Project) => {
@@ -238,54 +252,55 @@ export function ProjectsView() {
 
 	return (
 		<div className="mx-auto w-full max-w-7xl px-4 py-4 font-display text-worklyst-text md:px-6 lg:px-8">
-			<HeaderSlot>
-				<div className="min-w-0 flex-1">
+			<header className="flex items-start justify-between gap-4">
+				<div className="flex flex-col gap-1">
+					<h1 className="anim-fade-up text-2xl font-bold tracking-tight text-worklyst-text">
+						Proyectos
+					</h1>
+					<p
+						style={{ animationDelay: "50ms" }}
+						className="anim-fade-up text-xs font-normal text-worklyst-text-sub"
+					>
+						Crea, organiza y da seguimiento al trabajo de tu equipo.
+					</p>
+				</div>
+				<div className="flex items-center gap-3">
 					<SearchBar
 						searchQuery={filters.search}
 						setSearchQuery={setSearch}
 						placeholder="Buscar proyectos..."
+						className="h-10 w-96"
 					/>
+					<Button onClick={handleOpenCreate} className="h-10 bg-primary-600 hover:bg-primary-700">
+						Nuevo proyecto
+					</Button>
 				</div>
-				<Button onClick={handleOpenCreate}>Nuevo proyecto</Button>
-			</HeaderSlot>
-
-			<header className="flex flex-col gap-1">
-				<h1 className="anim-fade-up text-2xl font-extrabold tracking-tight text-worklyst-text md:text-3xl 2xl:text-4xl">
-					Proyectos
-				</h1>
-				<p
-					style={{ animationDelay: "50ms" }}
-					className="anim-fade-up text-sm font-normal text-worklyst-text-sub"
-				>
-					Crea, organiza y da seguimiento al trabajo de tu equipo.
-				</p>
 			</header>
 
 			<section className="mt-6 flex flex-col gap-4">
-				<div className="flex flex-wrap items-center justify-between gap-3">
-					<h2 className="text-base font-semibold text-worklyst-text md:text-lg">
-						Espacio de trabajo
-					</h2>
-				</div>
+				<div className="flex items-center justify-between">
+					<div className="flex items-center gap-2">
+						{filterPills.map((pill) => {
+							const isActive = filters.status === pill.value;
+							const count = projectCounts[pill.value];
 
-				<div className="flex items-center gap-2 overflow-x-auto pb-1">
-					<button
-						type="button"
-						aria-label="Filtros"
-						onClick={handleOpenDrawer}
-						className="flex shrink-0 items-center gap-2 rounded-full border border-worklyst-border bg-worklyst-surface px-3.5 py-1.5 text-xs font-medium text-worklyst-text shadow-xs transition-[background-color,box-shadow,transform] duration-200 ease-[var(--ease-out)] hover:bg-worklyst-tiza-bg hover:shadow-sm active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/20"
-					>
-						<SlidersHorizontal className="size-4" />
-						<span>Filtros</span>
-						{activeRefinementCount > 0 && (
-							<span
-								data-testid="filters-badge"
-								className="flex size-4 items-center justify-center rounded-full bg-primary-600 text-[10px] font-bold text-white"
-							>
-								{activeRefinementCount}
-							</span>
-						)}
-					</button>
+							return (
+								<Pill
+									key={pill.value}
+									label={pill.label}
+									active={isActive}
+									onClick={() => setStatus(pill.value)}
+									layoutId={pill.value}
+								>
+									{isActive && <span> · {count}</span>}
+								</Pill>
+							);
+						})}
+					</div>
+					<div className="flex items-center gap-2">
+						<Pill label="Cuadrícula" active={viewMode === "grid"} onClick={() => setViewMode("grid")} layoutId="view-mode" />
+						<Pill label="Lista" active={viewMode === "list"} onClick={() => setViewMode("list")} layoutId="view-mode" />
+					</div>
 				</div>
 			</section>
 
@@ -309,7 +324,7 @@ export function ProjectsView() {
 					<EmptyResults onClear={clearFilters} />
 				)}
 
-				{listStatus === "ready" && !isEmpty && !hasNoResults && (
+				{listStatus === "ready" && !isEmpty && !hasNoResults && viewMode === "grid" && (
 					<div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3">
 						{visibleProjects.map((project, index) => (
 							<ProjectCard
@@ -323,15 +338,11 @@ export function ProjectsView() {
 						))}
 					</div>
 				)}
-			</div>
 
-			<FiltersDrawer
-				open={drawerOpen}
-				status={filters.status}
-				onStatusChange={setStatus}
-				onClear={clearFilters}
-				onClose={closeDrawer}
-			/>
+				{listStatus === "ready" && !isEmpty && !hasNoResults && viewMode === "list" && (
+					<ProjectList projects={visibleProjects} />
+				)}
+			</div>
 
 			<ProjectFormModal
 				open={modal !== null}

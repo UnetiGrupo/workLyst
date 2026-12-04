@@ -1,5 +1,6 @@
 /** Contrato del servicio de proyectos y adaptador axios. */
 import { api } from "#/lib/api";
+import { getUserById } from "#/lib/user-api";
 import {
 	type BackendProject,
 	type CreateProjectInput,
@@ -28,8 +29,13 @@ export function toUiProject(project: BackendProject): Project {
 		descripcion: project.descripcion,
 		estado: project.estado,
 		creadorId: project.creadorId,
+		creadorNombre: "", // Se llenará después buscando por ID
 		creadoEn: project.creadoEn,
 		actualizadoEn: project.actualizadoEn,
+		miembros: project.miembros,
+		progreso: project.totalTareas !== undefined && project.tareasCompletadas !== undefined
+			? { completadas: project.tareasCompletadas, total: project.totalTareas }
+			: undefined,
 	};
 }
 
@@ -112,7 +118,23 @@ export const projectsApi: ProjectsService = {
 		try {
 			// El backend devuelve el array directo, sin envoltura.
 			const response = await api.get<BackendProject[]>("/api/projects");
-			return response.data.map(toUiProject);
+			const projects = response.data.map(toUiProject);
+
+			// Buscar nombres de creadores que falten
+			const projectsWithNames = await Promise.all(
+				projects.map(async (project) => {
+					if (!project.creadorNombre && project.creadorId) {
+						const user = await getUserById(project.creadorId);
+						return {
+							...project,
+							creadorNombre: user?.nombre || project.creadorId,
+						};
+					}
+					return project;
+				}),
+			);
+
+			return projectsWithNames;
 		} catch (error) {
 			throw toProjectsError(error);
 		}
@@ -126,6 +148,7 @@ export const projectsApi: ProjectsService = {
 			}>("/api/projects", {
 				nombre: input.nombre,
 				descripcion: input.descripcion,
+				miembros: input.memberIds,
 			});
 			return toUiProject(response.data.proyecto);
 		} catch (error) {

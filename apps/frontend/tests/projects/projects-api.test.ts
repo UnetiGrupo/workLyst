@@ -16,11 +16,13 @@ function backendProject(
 		id: "p1",
 		nombre: "Proyecto base",
 		descripcion: "Descripción base",
-		creadorId: "Ada Lovelace",
+		creadorId: "user-123",
 		estado: "active",
 		creadoEn: "2026-01-01",
 		actualizadoEn: "2026-01-02",
 		rol: "owner",
+		totalTareas: 5,
+		tareasCompletadas: 2,
 		...overrides,
 	};
 }
@@ -48,9 +50,11 @@ describe("toUiProject", () => {
 			nombre: "Proyecto base",
 			descripcion: "Descripción base",
 			estado: "active",
-			creadorId: "Ada Lovelace",
+			creadorId: "user-123",
+			creadorNombre: "",
 			creadoEn: "2026-01-01",
 			actualizadoEn: "2026-01-02",
+			progreso: { completadas: 2, total: 5 },
 		});
 	});
 

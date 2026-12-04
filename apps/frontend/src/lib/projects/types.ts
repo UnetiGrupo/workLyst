@@ -1,7 +1,14 @@
-/** Tipos compartidos del módulo de proyectos (contrato real del backend). */
+/** Tipo compartido del módulo de proyectos (contrato real del backend). */
 
 /** Estado del proyecto tal como viaja en el contrato: ya sin traducción. */
 export type ProjectStatus = "active" | "finished";
+
+/** Miembro simplificado para la UI. */
+export interface ProjectMember {
+	id: string;
+	nombre: string;
+	email?: string;
+}
 
 /** Proyecto en formato del contrato REST (el listado añade `rol`). */
 export interface BackendProject {
@@ -14,6 +21,12 @@ export interface BackendProject {
 	actualizadoEn: string;
 	/** Rol del usuario en el proyecto; solo presente en listados. */
 	rol?: string;
+	/** Total de tareas del proyecto. */
+	totalTareas?: number;
+	/** Total de tareas completadas. */
+	tareasCompletadas?: number;
+	/** Miembros del proyecto (opcional en listados). */
+	miembros?: Array<{ id: string; nombre: string; email?: string; rol?: string; fechaUnion?: string }>;
 }
 
 /** Miembro del detalle del proyecto (`GET /api/projects/:id`). */
@@ -32,8 +45,14 @@ export interface Project {
 	descripcion: string | null;
 	estado: ProjectStatus;
 	creadorId: string;
+	creadorNombre: string;
 	creadoEn: string;
 	actualizadoEn: string;
+	miembros?: ProjectMember[];
+	progreso?: {
+		completadas: number;
+		total: number;
+	};
 }
 
 /** Estado completo de los filtros de la vista: búsqueda y estado. */
@@ -46,12 +65,14 @@ export interface ProjectFilters {
 export interface ProjectFormValues {
 	nombre: string;
 	descripcion: string;
+	memberIds?: string[];
 }
 
 /** Entrada del servicio para crear un proyecto. */
 export interface CreateProjectInput {
 	nombre: string;
 	descripcion: string;
+	memberIds?: string[];
 }
 
 /** Entrada del servicio para editar un proyecto. */
