@@ -19,7 +19,8 @@ const mapearProyecto = (p: any) => ({
     id: p.id,
     nombre: p.name,
     descripcion: p.description,
-    creadorId: p.owner_name || p.owner_id,
+    creadorId: p.owner_id,
+    creadorNombre: p.owner_name,
     estado: p.status,
     creadoEn: p.created_at,
     actualizadoEn: p.updated_at,
@@ -75,9 +76,12 @@ export const crear = async (req: AuthRequest, res: Response): Promise<void> => {
             }
         }
 
+        // Obtener el proyecto completo con el nombre del owner
+        const proyectoCompleto = await obtenerProyectoPorId(proyecto.id);
+        
         res.status(201).json({
             mensaje: 'Proyecto creado exitosamente',
-            proyecto: mapearProyecto(proyecto)
+            proyecto: mapearProyecto(proyectoCompleto)
         });
     } catch (error) {
         console.error(error);
@@ -94,7 +98,25 @@ export const listar = async (req: AuthRequest, res: Response): Promise<void> => 
         }
 
         const proyectos = await obtenerProyectosUsuario(userId);
-        res.json(proyectos.map(mapearProyecto));
+        
+        // Enriquecer cada proyecto con miembros y progreso
+        const proyectosEnriquecidos = await Promise.all(
+            proyectos.map(async (p) => {
+                const miembros = await obtenerMiembrosProyecto(p.id);
+                const tareasCount = await contarTareasPorProyecto(p.id);
+                
+                return {
+                    ...mapearProyecto(p),
+                    miembros: miembros.map(mapearMiembro),
+                    progreso: {
+                        completadas: tareasCount.completed,
+                        total: tareasCount.total
+                    }
+                };
+            })
+        );
+        
+        res.json(proyectosEnriquecidos);
     } catch (error) {
         res.status(500).json({ mensaje: 'Error al obtener proyectos' });
     }
