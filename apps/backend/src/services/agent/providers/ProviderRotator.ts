@@ -14,26 +14,22 @@ export class ProviderRotator {
       try {
         this.providers.push(new GoogleProvider());
       } catch (e) {
-        console.warn('[ProviderRotator] GoogleProvider no disponible:', (e as Error).message);
+        // GoogleProvider no disponible
       }
     }
     if (process.env.OPENROUTER_API_KEY) {
       try {
         this.providers.push(new OpenRouterProvider());
       } catch (e) {
-        console.warn('[ProviderRotator] OpenRouterProvider no disponible:', (e as Error).message);
+        // OpenRouterProvider no disponible
       }
     }
     if (process.env.MISTRAL_API_KEY) {
       try {
         this.providers.push(new MistralProvider());
       } catch (e) {
-        console.warn('[ProviderRotator] MistralProvider no disponible:', (e as Error).message);
+        // MistralProvider no disponible
       }
-    }
-
-    if (this.providers.length === 0) {
-      console.error('[ProviderRotator] No hay proveedores de IA configurados. Verifica las variables de entorno.');
     }
   }
 
@@ -94,7 +90,6 @@ export class ProviderRotator {
         this.nextIndex = (this.providers.indexOf(provider) + 1) % this.providers.length;
         return { response, provider };
       } catch (error) {
-        console.error(`[ProviderRotator] Fallo en ${provider.name}:`, error);
         lastError = error;
       }
     }

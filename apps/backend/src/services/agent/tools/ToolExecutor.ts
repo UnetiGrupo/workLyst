@@ -3,6 +3,7 @@ import {
   obtenerProyectosUsuario,
   obtenerProyectoPorId,
   actualizarProyecto,
+  agregarMiembro,
 } from '../../../models/projectModel';
 import {
   crearTarea,
@@ -21,6 +22,7 @@ import { buscarRolPorNombre } from '../../../models/roleModel';
 interface CreateProjectArgs {
   name: string;
   description?: string;
+  memberIds?: string[];
 }
 
 // Ejecuta las tool calls que el LLM solicita, en nombre del usuario autenticado.
@@ -81,6 +83,13 @@ export class ToolExecutor {
           status?: string;
           assignedTo?: string;
           dueDate?: string;
+        });
+
+      // Gestión de miembros de proyectos
+      case 'add_project_member':
+        return await this.addProjectMember(userId, args as {
+          projectId: string;
+          userId: string;
         });
 
       default:
@@ -195,6 +204,33 @@ export class ToolExecutor {
       ownerRole.id
     );
 
+    // Agregar miembros adicionales si se proporcionaron
+    const addedMembers: Array<{ id: string; name: string }> = [];
+    if (args.memberIds && args.memberIds.length > 0) {
+      // Obtener el rol "member" para los miembros adicionales
+      const memberRole = await buscarRolPorNombre('member');
+      if (!memberRole) {
+        throw new Error('Rol "member" no encontrado en la base de datos');
+      }
+
+      for (const memberId of args.memberIds) {
+        // Verificar que el usuario exista
+        const user = await buscarUsuarioPorId(memberId);
+        if (user) {
+          // No agregar al owner (ya está agregado)
+          if (memberId !== userId) {
+            try {
+              await agregarMiembro(project.id, memberId, memberRole.id);
+              addedMembers.push({ id: user.id, name: user.usuario });
+            } catch (error) {
+              // Si falla, continuar con el siguiente miembro
+              console.error(`Error al agregar miembro ${memberId}:`, error);
+            }
+          }
+        }
+      }
+    }
+
     return {
       success: true,
       project: {
@@ -203,7 +239,12 @@ export class ToolExecutor {
         description: project.description,
         status: project.status,
       },
-      message: `Proyecto "${project.name}" creado exitosamente`,
+      addedMembers: addedMembers.length > 0 ? addedMembers : undefined,
+      message: `Proyecto "${project.name}" creado exitosamente${
+        addedMembers.length > 0
+          ? ` con ${addedMembers.length} miembro${addedMembers.length > 1 ? 's' : ''} adicional${addedMembers.length > 1 ? 'es' : ''}`
+          : ''
+      }`,
     };
   }
 
@@ -454,5 +495,74 @@ export class ToolExecutor {
       },
       message: `Tarea "${updated.title}" actualizada exitosamente`,
     };
+  }
+
+  // Agrega un miembro a un proyecto existente
+  private async addProjectMember(
+    userId: string,
+    args: { projectId: string; userId: string }
+  ) {
+    const { projectId, userId: userToAddId } = args;
+
+    // Validar que el proyecto exista
+    const project = await obtenerProyectoPorId(projectId);
+    if (!project) {
+      return {
+        error: 'not_found',
+        message: 'Proyecto no encontrado',
+      };
+    }
+
+    // Validar que el usuario autenticado tenga acceso al proyecto
+    const userProjects = await obtenerProyectosUsuario(userId);
+    const hasAccess = userProjects.some((p) => p.id === projectId);
+    if (!hasAccess) {
+      return {
+        error: 'access_denied',
+        message: 'No tienes acceso a este proyecto',
+      };
+    }
+
+    // Validar que el usuario a agregar exista
+    const userToAdd = await buscarUsuarioPorId(userToAddId);
+    if (!userToAdd) {
+      return {
+        error: 'user_not_found',
+        message: `No se encontró el usuario con ID "${userToAddId}"`,
+      };
+    }
+
+    // Obtener el rol "member"
+    const memberRole = await buscarRolPorNombre('member');
+    if (!memberRole) {
+      throw new Error('Rol "member" no encontrado en la base de datos');
+    }
+
+    // Agregar el miembro
+    try {
+      await agregarMiembro(projectId, userToAddId, memberRole.id);
+      return {
+        success: true,
+        member: {
+          id: userToAdd.id,
+          name: userToAdd.usuario,
+          email: userToAdd.email,
+        },
+        project: {
+          id: project.id,
+          name: project.name,
+        },
+        message: `Usuario "${userToAdd.usuario}" agregado exitosamente al proyecto "${project.name}"`,
+      };
+    } catch (error) {
+      // Si el error es porque ya es miembro, devolver mensaje específico
+      if (error instanceof Error && error.message.includes('duplicate key')) {
+        return {
+          error: 'already_member',
+          message: `El usuario "${userToAdd.usuario}" ya es miembro del proyecto "${project.name}"`,
+        };
+      }
+      throw error;
+    }
   }
 }

@@ -48,12 +48,13 @@ export const agentTools: ToolDefinition[] = [
     type: 'function',
     function: {
       name: 'create_project',
-      description: 'Crea un nuevo proyecto. Úsalo cuando el usuario diga "crea un proyecto llamado X" o similar. Si la descripción es vaga o corta, el agente la mejorará automáticamente antes de crear.',
+      description: 'Crea un nuevo proyecto. Úsalo cuando el usuario diga "crea un proyecto llamado X" o similar. Si la descripción es vaga o corta, el agente la mejorará automáticamente antes de crear. También puede agregar miembros si se proporcionan sus IDs.',
       parameters: {
         type: 'object',
         properties: {
           name: { type: 'string', description: 'Nombre del proyecto' },
-          description: { type: 'string', description: 'Descripción del proyecto. Si es vaga (menos de 20 caracteres) o no se proporciona, el agente la mejorará automáticamente.' }
+          description: { type: 'string', description: 'Descripción del proyecto. Si es vaga (menos de 20 caracteres) o no se proporciona, el agente la mejorará automáticamente.' },
+          memberIds: { type: 'array', items: { type: 'string' }, description: 'Lista de IDs de usuarios a agregar como miembros (opcional). El creador se agrega automáticamente como owner.' }
         },
         required: ['name']
       }
@@ -142,6 +143,22 @@ export const agentTools: ToolDefinition[] = [
           dueDate: { type: 'string', description: 'Nueva fecha límite (opcional)' }
         },
         required: ['taskId']
+      }
+    }
+  },
+  // Gestión de miembros de proyectos
+  {
+    type: 'function',
+    function: {
+      name: 'add_project_member',
+      description: 'Agrega un miembro a un proyecto existente. Úsalo cuando el usuario diga "agrega a X al proyecto Y" o similar. Debes tener acceso al proyecto y el usuario a agregar debe existir.',
+      parameters: {
+        type: 'object',
+        properties: {
+          projectId: { type: 'string', description: 'ID del proyecto al que se agregará el miembro' },
+          userId: { type: 'string', description: 'ID del usuario a agregar como miembro' }
+        },
+        required: ['projectId', 'userId']
       }
     }
   }
