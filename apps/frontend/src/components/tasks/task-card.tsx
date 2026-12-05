@@ -1,8 +1,9 @@
 /** Tarjeta de tarea arrastrable del tablero Kanban (drag de mouse y touch). */
-import { Calendar, GripVertical, UserRound } from "lucide-react";
+import { Calendar, GripVertical } from "lucide-react";
 import { motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { Avatar } from "#/components/common/avatar";
 import {
 	DRAG_TASK_ID_TYPE,
 	DRAG_TASK_STATUS_TYPE,
@@ -18,38 +19,42 @@ const TOUCH_MOVE_THRESHOLD_PX = 8;
 /** Marca que ponen las columnas para ser localizables en el drag táctil. */
 const DROP_COLUMN_SELECTOR = "[data-drop-column]";
 
-/** Iniciales del asignado para el avatar fallback (máximo 2 letras). */
-function initialsOf(name: string): string {
-	const parts = name.trim().split(/\s+/).filter(Boolean);
-	if (parts.length === 0) {
-		return "";
-	}
-	const first = parts[0]?.charAt(0) ?? "";
-	const second = parts.length > 1 ? (parts[1]?.charAt(0) ?? "") : "";
-	return `${first}${second}`.toUpperCase();
-}
-
-/** Avatar del asignado: iniciales en círculo de color o icono neutro. */
-function AssigneeAvatar({ name }: { name: string | null }) {
-	if (!name) {
-		return (
-			<span
-				aria-hidden="true"
-				className="flex size-6 shrink-0 items-center justify-center rounded-full bg-worklyst-tiza-bg text-worklyst-text-sub"
-			>
-				<UserRound className="size-3.5" strokeWidth={1.5} />
-			</span>
-		);
-	}
+/**
+ * Badge de estado especial para tareas con flags (vencida, agente, etc.).
+ * Fondo y color según el tipo de estado.
+ */
+function StatusBadge({ label, type }: { label: string; type: "overdue" | "agent" | "review" }) {
+	const style = {
+		overdue: "bg-red-50 text-red-700 border-red-200",
+		agent: "bg-blue-50 text-blue-700 border-blue-200",
+		review: "bg-amber-50 text-amber-700 border-amber-200",
+	}[type];
 
 	return (
-		<span
-			aria-hidden="true"
-			className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary-100 text-[10px] font-bold text-primary-700"
-		>
-			{initialsOf(name) || name.charAt(0).toUpperCase()}
+		<span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${style}`}>
+			{label}
 		</span>
 	);
+}
+
+/**
+ * Determina qué badge mostrar según los flags de la tarea.
+ * Prioridad: vencida > review > agent
+ */
+function getTaskBadge(task: Task) {
+	if (task.isOverdue && task.dueDate) {
+		return { label: `Vencida · ${formatDueDate(task.dueDate)}`, type: "overdue" as const };
+	}
+	if (task.isOverdue && !task.dueDate) {
+		return { label: "Vencida", type: "overdue" as const };
+	}
+	if (task.agentStatus === "Listo para revisar") {
+		return { label: task.agentStatus, type: "review" as const };
+	}
+	if (task.agentStatus) {
+		return { label: task.agentStatus, type: "agent" as const };
+	}
+	return null;
 }
 
 interface TaskCardProps {
@@ -150,7 +155,6 @@ export function TaskCard({
 					// La columna Vencida nunca acepta drops: se ignora aquí.
 					if (
 						isTaskStatusKey(toStatus) &&
-						toStatus !== "overdue" &&
 						toStatus !== task.statusKey
 					) {
 						void onMoveTask(task.id, task.statusKey, toStatus);
@@ -188,12 +192,8 @@ export function TaskCard({
 					clearHighlight();
 					target = column;
 					const nextStatus = target?.dataset.dropColumn;
-					// Solo resalta destinos válidos (Vencida nunca acepta drops).
-					if (
-						target &&
-						isTaskStatusKey(nextStatus) &&
-						nextStatus !== "overdue"
-					) {
+					// Solo resalta destinos válidos.
+					if (target && isTaskStatusKey(nextStatus)) {
 						target.setAttribute("data-drag-over", "true");
 					}
 				}
@@ -232,13 +232,13 @@ export function TaskCard({
 		}
 		const onDragStart = (event: DragEvent) => {
 			dragStartRef.current(event);
-		};
+		}
 		const onDragEnd = () => {
 			dragEndRef.current();
-		};
+		}
 		const onTouchStart = (event: TouchEvent) => {
 			touchStartRef.current(event);
-		};
+		}
 		card.addEventListener("dragstart", onDragStart);
 		card.addEventListener("dragend", onDragEnd);
 		card.addEventListener("touchstart", onTouchStart);
@@ -248,6 +248,8 @@ export function TaskCard({
 			card.removeEventListener("touchstart", onTouchStart);
 		};
 	}, []);
+
+	const badge = getTaskBadge(task);
 
 	return (
 		<motion.article
@@ -265,40 +267,43 @@ export function TaskCard({
 				canDrag ? "cursor-grab active:cursor-grabbing" : ""
 			} ${isDragging ? "opacity-40" : ""} ${task.isOptimistic ? "opacity-50" : ""}`}
 		>
-			<h3 className="flex items-center gap-2 text-sm font-semibold text-worklyst-text">
+			{/* Header: título */}
+			<div className="flex items-start gap-2">
 				{canDrag && (
 					<GripVertical
 						aria-hidden="true"
-						className="size-3.5 shrink-0 text-worklyst-border"
+						className="mt-0.5 size-3.5 shrink-0 text-worklyst-border"
 					/>
 				)}
-				<span
-					aria-hidden="true"
-					className="size-2 shrink-0 rounded-full"
-					style={{ backgroundColor: task.statusColor ?? columnColor }}
-				/>
-				{task.title}
-			</h3>
+				<h3 className="flex-1 text-sm font-semibold text-worklyst-text">
+					{task.title}
+				</h3>
+			</div>
 
-			<div className="mt-2.5 flex items-center justify-between gap-2">
-				<span className="flex min-w-0 items-center gap-2">
-					<AssigneeAvatar name={task.assignedToName} />
-					<span
-						data-testid="task-assignee"
-						className="truncate text-[11px] font-medium text-worklyst-text-sub"
-					>
-						{task.assignedToName ?? "Sin asignar"}
-					</span>
-				</span>
+			{/* Descripción (si existe) */}
+			{task.description && (
+				<p className="mt-1.5 text-xs font-normal text-worklyst-text-sub line-clamp-2">
+					{task.description}
+				</p>
+			)}
 
-				{task.dueDate && (
-					<span
-						data-testid="task-due-date"
-						className="flex shrink-0 items-center gap-1 text-[11px] font-medium text-worklyst-text-sub"
-					>
-						<Calendar className="size-3" strokeWidth={1.5} />
-						{formatDueDate(task.dueDate)}
-					</span>
+			{/* Footer: badge + avatar */}
+			<div className="mt-3 flex items-center justify-between gap-2">
+				<div className="flex items-center gap-1.5">
+					{badge && <StatusBadge label={badge.label} type={badge.type} />}
+					{!badge && task.dueDate && (
+						<span
+							data-testid="task-due-date"
+							className="inline-flex items-center gap-1 text-[10px] font-medium text-worklyst-text-sub"
+						>
+							<Calendar className="size-3" strokeWidth={1.5} />
+							{formatDueDate(task.dueDate)}
+						</span>
+					)}
+				</div>
+
+				{task.assignedToName && (
+					<Avatar name={task.assignedToName} size="sm" />
 				)}
 			</div>
 		</motion.article>

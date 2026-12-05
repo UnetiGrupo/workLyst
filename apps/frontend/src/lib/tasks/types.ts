@@ -20,7 +20,7 @@ export const BackendTaskSchema = z.object({
 export type BackendTask = z.infer<typeof BackendTaskSchema>;
 
 /** Keys de estado para agrupar las tareas en columnas del tablero. */
-export type TaskStatusKey = "pending" | "in_progress" | "completed" | "overdue";
+export type TaskStatusKey = "pending" | "in_progress" | "completed";
 
 /** Tarea en su modelo de UI: campos normalizados en inglés. */
 export interface Task {
@@ -40,6 +40,10 @@ export interface Task {
 	createdAt: string;
 	/** true mientras la tarjeta es un placeholder optimista sin confirmar. */
 	isOptimistic?: boolean;
+	/** true si la tarea está vencida (mapeada desde estado "Vencida" del backend). */
+	isOverdue?: boolean;
+	/** Estado especial del agente (ej: "Agente trabajando", "Listo para revisar"). */
+	agentStatus?: string | null;
 }
 
 /** Columna del tablero Kanban: un estado con sus tareas agrupadas. */

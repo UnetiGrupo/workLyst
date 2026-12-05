@@ -11,7 +11,6 @@ const STATUS_KEYS: TaskStatusKey[] = [
 	"pending",
 	"in_progress",
 	"completed",
-	"overdue",
 ];
 
 /** Type guard de `TaskStatusKey` para leer el dataTransfer sin castings. */

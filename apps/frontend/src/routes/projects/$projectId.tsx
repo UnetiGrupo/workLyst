@@ -1,7 +1,9 @@
 // Vista del tablero Kanban de un proyecto: solo renderiza el estado del hook.
 import { createFileRoute, Navigate } from "@tanstack/react-router";
-import { ArrowLeft, UserRound, Users } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
+import { useState } from "react";
 
+import { AvatarGroup } from "#/components/common/avatar";
 import { Button } from "#/components/common/button";
 import { KanbanColumn } from "#/components/tasks/kanban-column";
 import { useProjectBoard } from "#/hooks/use-project-board";
@@ -38,9 +40,9 @@ function BoardHeaderSkeleton() {
 
 /** Grid de columnas en estado de carga: misma silueta que el tablero real. */
 function BoardSkeleton() {
-	const skeletonKeys = ["a", "b", "c", "d"];
+	const skeletonKeys = ["a", "b", "c"];
 	return (
-		<div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+		<div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
 			{skeletonKeys.map((key) => (
 				<div
 					key={key}
@@ -85,6 +87,30 @@ function BoardError({ message }: { message: string | null }) {
 	);
 }
 
+/** Descripción colapsada con toggle "Ver más" / "Ver menos". */
+function ProjectDescription({ text }: { text: string }) {
+	const [expanded, setExpanded] = useState(false);
+
+	return (
+		<div className="flex flex-col gap-1">
+			<p
+				className={`max-w-2xl text-sm font-normal text-worklyst-text-sub ${
+					expanded ? "" : "line-clamp-1"
+				}`}
+			>
+				{text}
+			</p>
+			<button
+				type="button"
+				onClick={() => setExpanded((prev) => !prev)}
+				className="w-fit text-xs font-semibold text-primary-600 transition-colors hover:text-primary-700"
+			>
+				{expanded ? "Ver menos" : "Ver más"}
+			</button>
+		</div>
+	);
+}
+
 /** Encabezado con la información del proyecto y su progreso. */
 function BoardHeader({ project }: { project: ProjectDetail }) {
 	const completed = project.tareasCompletadas;
@@ -98,6 +124,14 @@ function BoardHeader({ project }: { project: ProjectDetail }) {
 			: "border-emerald-200 bg-emerald-50 text-emerald-700";
 	const statusDotClass =
 		project.estado === "active" ? "bg-primary-500" : "bg-emerald-500";
+
+	// Resolver el nombre del creador buscando en los miembros por id o email.
+	const creator = project.miembros.find(
+		(m) => m.id === project.creadorId || m.email === project.creadorId,
+	);
+	const creatorName = creator?.nombre ?? project.creadorId;
+
+	const memberNames = project.miembros.map((m) => m.nombre);
 
 	return (
 		<header className="anim-fade-up flex flex-col gap-3">
@@ -117,48 +151,74 @@ function BoardHeader({ project }: { project: ProjectDetail }) {
 				</span>
 			</div>
 
-			<div className="flex flex-wrap items-center justify-between gap-3">
-				<div className="flex items-center gap-3">
+			<div className="flex flex-wrap items-center gap-4">
+				{memberNames.length > 0 && (
+					<div className="flex items-center gap-2">
+						<AvatarGroup
+							names={memberNames}
+							max={5}
+							size="sm"
+							highlightName={creatorName}
+						/>
+						<span className="text-xs font-medium text-worklyst-text-sub">
+							{memberNames.length}{" "}
+							{memberNames.length === 1 ? "miembro" : "miembros"}
+						</span>
+					</div>
+				)}
+
+				{memberNames.length > 0 && (
+					<span className="h-4 w-px bg-worklyst-border" aria-hidden="true" />
+				)}
+
+				<div className="flex items-center gap-2">
 					<span
-						data-testid="project-owner"
-						className="flex items-center gap-1.5 text-xs font-medium text-worklyst-text-sub"
+						role="progressbar"
+						aria-valuenow={percent}
+						aria-valuemin={0}
+						aria-valuemax={100}
+						className="h-1.5 w-32 overflow-hidden rounded-full bg-worklyst-border"
 					>
-						<UserRound className="size-3.5" strokeWidth={1.5} />
-						{project.creadorId}
+						<span
+							className="block h-full rounded-full bg-primary-500 transition-[width] duration-300"
+							style={{ width: `${percent}%` }}
+						/>
 					</span>
-					<span className="flex items-center gap-1.5 text-xs font-medium text-worklyst-text-sub">
-						<Users className="size-3.5" strokeWidth={1.5} />
-						{project.miembros.length}{" "}
-						{project.miembros.length === 1 ? "miembro" : "miembros"}
+					<span
+						data-testid="board-progress"
+						className="text-xs font-medium text-worklyst-text-sub"
+					>
+						{completed} de {total} Tareas · {percent}%
 					</span>
 				</div>
 			</div>
 
 			{project.descripcion && (
-				<p className="max-w-2xl text-sm font-normal text-worklyst-text-sub">
-					{project.descripcion}
-				</p>
+				<ProjectDescription text={project.descripcion} />
 			)}
 
-			<div className="flex flex-wrap items-center gap-3">
-				<span
-					role="progressbar"
-					aria-valuenow={percent}
-					aria-valuemin={0}
-					aria-valuemax={100}
-					className="h-1.5 w-32 overflow-hidden rounded-full bg-worklyst-border"
+			<div role="tablist" className="flex items-center gap-1 border-b border-worklyst-border">
+				<button
+					role="tab"
+					aria-selected="true"
+					className="border-b-2 border-primary-500 px-3 py-2 text-xs font-semibold text-primary-600"
 				>
-					<span
-						className="block h-full rounded-full bg-primary-500 transition-[width] duration-300"
-						style={{ width: `${percent}%` }}
-					/>
-				</span>
-				<span
-					data-testid="board-progress"
-					className="text-xs font-semibold text-worklyst-text-sub"
+					Tablero
+				</button>
+				<button
+					role="tab"
+					aria-selected="false"
+					className="border-b-2 border-transparent px-3 py-2 text-xs font-medium text-worklyst-text-sub hover:text-worklyst-text"
 				>
-					{completed} de {total} tareas completadas
-				</span>
+					Lista
+				</button>
+				<button
+					role="tab"
+					aria-selected="false"
+					className="border-b-2 border-transparent px-3 py-2 text-xs font-medium text-worklyst-text-sub hover:text-worklyst-text"
+				>
+					Resumen
+				</button>
 			</div>
 		</header>
 	);
@@ -207,7 +267,7 @@ function ProjectBoardView() {
 
 					<div
 						data-testid="kanban-board"
-						className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4"
+						className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-3"
 					>
 						{columns.map((column) => (
 							<KanbanColumn
