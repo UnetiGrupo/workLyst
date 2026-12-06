@@ -8,3 +8,5 @@ allowBuilds:
   esbuild: true
   lightningcss: true
   motion-presets-kit: false
+  '@google/genai': true
+  protobufjs: true
