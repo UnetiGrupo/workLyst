@@ -5,7 +5,8 @@
     "dev:ui": "pnpm --filter @worklyst/frontend dev",
     "dev:api": "pnpm --filter @worklyst/backend dev",
     "build:ui": "pnpm --filter @worklyst/frontend build",
-    "build:api": "pnpm --filter @worklyst/backend build"
+    "build:api": "pnpm --filter @worklyst/backend build",
+    "agent:eval": "pnpm --filter @worklyst/backend run agent:eval"
   },
   "devEngines": {
     "packageManager": {
