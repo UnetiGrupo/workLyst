@@ -1,4 +1,4 @@
-import { ProviderRotator } from '../providers/ProviderRotator';
+import { ModelRouter } from '../providers/ModelRouter';
 import { Message } from '../providers/types';
 
 // Longitud mínima para considerar una descripción como detallada (no vaga)
@@ -7,10 +7,10 @@ export const MIN_DESCRIPTION_LENGTH = 20;
 // Servicio que usa el LLM para mejorar descripciones vagas de proyectos y tareas.
 // Reutilizable por otras historias de usuario (HU-05).
 export class DescriptionImprover {
-  private rotator: ProviderRotator;
+  private router: ModelRouter;
 
   constructor() {
-    this.rotator = new ProviderRotator();
+    this.router = new ModelRouter();
   }
 
   // Genera una versión mejorada de la descripción usando el LLM.
@@ -36,7 +36,7 @@ Responde SOLO con la descripción mejorada, sin explicaciones adicionales.`,
     ];
 
     // Sin tools, solo texto
-    const { response } = await this.rotator.chat(messages);
+    const { response } = await this.router.chat(messages);
 
     return response.content?.trim() || currentDescription || '';
   }

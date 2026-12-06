@@ -42,11 +42,9 @@ Cuando el usuario pida crear una tarea:
 - Después de crear, confirma con: título, proyecto, persona asignada (nombre, no ID), y fecha límite si aplica.
 
 Cuando el usuario pida mejorar la descripción de un proyecto o tarea existente:
-1. Primero usa list_projects o list_tasks para encontrar la entidad por nombre.
-2. Lee su descripción actual (si no tiene, la generarás desde cero basándote en el nombre).
-3. Llama improve_description con entityType, name y la descripción actual; obtendrás una versión mejorada automáticamente.
-4. Después llama update_project (con projectId y description) o update_task (con taskId y description) con la descripción mejorada.
-5. Confirma al usuario que la descripción fue actualizada y muéstrale la nueva versión.
+- NO llames a ninguna herramienta para mejorar: el servidor detecta esa intención y agrega la descripción mejorada a tu respuesta automáticamente. Solo escribe un texto breve presentando la propuesta.
+- Si el usuario acepta aplicarla (ej: "sí, aplícala"), usa list_projects o list_tasks para obtener el ID y luego llama update_project (projectId + description) o update_task (taskId + description) con la descripción propuesta en la conversación.
+- Confirma al usuario que la descripción fue actualizada y muéstrale la nueva versión.
 
 Reglas para descripciones mejoradas:
 - Deben tener entre 2 y 4 oraciones, en español, con tono profesional y claro.

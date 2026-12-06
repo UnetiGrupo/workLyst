@@ -1,6 +1,5 @@
 import {
   crearProyecto,
-  obtenerProyectosUsuario,
   obtenerProyectoPorId,
   actualizarProyecto,
   agregarMiembro,
@@ -12,11 +11,11 @@ import {
   actualizarTarea,
 } from '../../../models/taskModel';
 import {
-  buscarUsuarios,
   buscarUsuarioPorId,
   obtenerTodosLosUsuarios,
 } from '../../../models/userModel';
 import { buscarRolPorNombre } from '../../../models/roleModel';
+import { ToolCache } from './ToolCache';
 
 // Argumentos de la tool create_project
 interface CreateProjectArgs {
@@ -29,6 +28,14 @@ interface CreateProjectArgs {
 // Todas las herramientas operan exclusivamente sobre datos del userId autenticado:
 // el agente nunca puede consultar ni modificar datos de otro usuario.
 export class ToolExecutor {
+  // Caché de consultas de lectura por usuario (HU-04): proyectos y búsqueda de
+  // usuarios con TTL (AGENT_CACHE_TTL_MS); se invalida tras cada escritura.
+  private cache: ToolCache;
+
+  constructor(cache?: ToolCache) {
+    this.cache = cache ?? new ToolCache();
+  }
+
   async execute(toolName: string, args: Record<string, any>, userId: string): Promise<unknown> {
     switch (toolName) {
       // HU-02: Consultas
@@ -44,29 +51,26 @@ export class ToolExecutor {
 
       // HU-04: Resolver usuario y crear tareas
       case 'resolve_user_name':
-        return await this.resolveUserName(args as { query: string });
+        return await this.resolveUserName(args as { query: string }, userId);
 
       case 'create_task':
         return await this.createTask(
           userId,
           args as {
-            projectId: string;
+            projectId?: string;
+            projectName?: string;
             title: string;
             description?: string;
             assignedTo?: string;
+            assigneeName?: string;
             dueDate?: string;
           }
         );
 
-      // HU-05: Mejora de descripciones y actualización de entidades
-      case 'improve_description':
-        return await this.improveDescription(args as {
-          entityType: 'project' | 'task';
-          currentDescription?: string;
-          name: string;
-          improvedDescription?: string;
-        });
-
+      // HU-05: Mejora de descripciones (paso posterior determinista en
+      // AgentService) y actualización de entidades. improve_description ya NO
+      // es una tool del LLM: se elimina de definitions.ts y su lógica vive en
+      // DescriptionImprover, invocado directamente por AgentService.
       case 'update_project':
         return await this.updateProject(userId, args as {
           projectId: string;
@@ -98,8 +102,9 @@ export class ToolExecutor {
   }
 
   // Lista los proyectos del usuario, opcionalmente filtrados por estado.
+  // Usa el ToolCache: llamadas repetidas dentro del TTL no tocan la BD.
   private async listProjects(userId: string, args: { status?: string }) {
-    const projects = await obtenerProyectosUsuario(userId);
+    const projects = await this.cache.getProjects(userId);
 
     // Filtrar por status si se especifica algo distinto de 'all'
     if (args.status && args.status !== 'all') {
@@ -126,7 +131,7 @@ export class ToolExecutor {
   ) {
     // Si se especifica projectId, validar que el usuario tenga acceso
     if (args.projectId) {
-      const userProjects = await obtenerProyectosUsuario(userId);
+      const userProjects = await this.cache.getProjects(userId);
       const hasAccess = userProjects.some((p) => p.id === args.projectId);
       if (!hasAccess) {
         throw new Error('No tienes acceso a este proyecto');
@@ -138,7 +143,7 @@ export class ToolExecutor {
     }
 
     // Si no, listar tareas de todos los proyectos del usuario
-    const projects = await obtenerProyectosUsuario(userId);
+    const projects = await this.cache.getProjects(userId);
     const allTasks: any[] = [];
 
     for (const project of projects) {
@@ -170,8 +175,10 @@ export class ToolExecutor {
       };
     }
 
-    // Verificar si ya existe un proyecto con ese nombre (comparación sin mayúsculas/minúsculas)
-    const existingProjects = await obtenerProyectosUsuario(userId);
+    // Verificar si ya existe un proyecto con ese nombre (comparación sin
+    // mayúsculas/minúsculas). Vía ToolCache: sin ida y vuelta extra a la BD
+    // cuando la lista ya está cacheada (HU-04).
+    const existingProjects = await this.cache.getProjects(userId);
     const existing = existingProjects.find(
       (p: { name: string }) => p.name.toLowerCase() === name.toLowerCase()
     );
@@ -231,6 +238,10 @@ export class ToolExecutor {
       }
     }
 
+    // La lista de proyectos del usuario cambió: invalida el caché para que la
+    // próxima consulta (y el chequeo de duplicados) vean los datos nuevos.
+    this.cache.invalidate(userId);
+
     return {
       success: true,
       project: {
@@ -249,15 +260,17 @@ export class ToolExecutor {
   }
 
   // Busca usuarios por nombre o email y devuelve candidatos con su ID.
-  private async resolveUserName(args: { query: string }) {
+  // Usa el ToolCache: la búsqueda repetida del mismo nombre dentro del TTL
+  // no repite la query (HU-04).
+  private async resolveUserName(args: { query: string }, userId: string) {
     const query = args.query?.trim();
 
     if (!query) {
       return { error: 'Query vacía' };
     }
 
-    // Primero intentar la búsqueda indexada por nombre
-    const users = await buscarUsuarios({ nombre: query });
+    // Primero intentar la búsqueda indexada por nombre (cacheada)
+    const users = await this.cache.getUsers(query, userId);
 
     if (users.length === 0) {
       // Fallback: búsqueda flexible por inclusión en nombre o email
@@ -299,20 +312,148 @@ export class ToolExecutor {
     };
   }
 
+  // Resuelve un nombre de proyecto a ID contra los proyectos del usuario
+  // (comparación exacta, sin mayúsculas/minúsculas). Con exactamente 1 match
+  // devuelve el ID; con 0 o varios, un error con los candidatos para el modelo.
+  private async resolveProjectByName(
+    userId: string,
+    projectName: string
+  ): Promise<{ ok: true; projectId: string } | { ok: false; error: Record<string, unknown> }> {
+    const projects = await this.cache.getProjects(userId);
+    const name = projectName.trim().toLowerCase();
+    const matches = projects.filter((p: { name: string }) => p.name.toLowerCase() === name);
+
+    if (matches.length === 1) {
+      return { ok: true, projectId: matches[0].id };
+    }
+
+    if (matches.length === 0) {
+      return {
+        ok: false,
+        error: {
+          error: 'project_not_found',
+          message: `No existe un proyecto llamado "${projectName.trim()}" entre tus proyectos`,
+          availableProjects: projects.map((p: { id: string; name: string }) => ({
+            id: p.id,
+            name: p.name,
+          })),
+        },
+      };
+    }
+
+    return {
+      ok: false,
+      error: {
+        error: 'ambiguous_project_name',
+        message: `Tienes ${matches.length} proyectos llamados "${projectName.trim()}"`,
+        candidates: matches.map((p: { id: string; name: string }) => ({
+          id: p.id,
+          name: p.name,
+        })),
+      },
+    };
+  }
+
+  // Resuelve un nombre de usuario asignado a ID vía buscarUsuarios (cacheada).
+  // Prioriza el match exacto de nombre; con exactamente 1 candidato devuelve el
+  // ID; con 0 o varios, un error con los candidatos para el modelo.
+  private async resolveAssigneeByName(
+    userId: string,
+    assigneeName: string
+  ): Promise<{ ok: true; userId: string } | { ok: false; error: Record<string, unknown> }> {
+    const name = assigneeName.trim();
+    const users = await this.cache.getUsers(name, userId);
+
+    // Si la búsqueda por LIKE devuelve varios, el match exacto de nombre desambigua.
+    const exact = users.filter(
+      (u: { usuario: string }) => u.usuario.toLowerCase() === name.toLowerCase()
+    );
+    const candidates = exact.length > 0 ? exact : users;
+
+    if (candidates.length === 1) {
+      return { ok: true, userId: candidates[0].id };
+    }
+
+    if (candidates.length === 0) {
+      return {
+        ok: false,
+        error: {
+          error: 'user_not_found',
+          message: `No se encontró ningún usuario llamado "${name}"`,
+          candidates: [],
+        },
+      };
+    }
+
+    return {
+      ok: false,
+      error: {
+        error: 'ambiguous_assignee_name',
+        message: `Hay ${candidates.length} usuarios que coinciden con "${name}"`,
+        candidates: candidates.map((u: { id: string; usuario: string; email: string }) => ({
+          id: u.id,
+          name: u.usuario,
+          email: u.email,
+        })),
+      },
+    };
+  }
+
   // Crea una tarea en un proyecto del usuario, opcionalmente asignada a alguien.
+  // Acepta el proyecto por ID (projectId) o por NOMBRE (projectName), y el
+  // asignado por ID (assignedTo) o por NOMBRE (assigneeName): el servidor resuelve
+  // los nombres a IDs (HU-04) para ahorrar idas y vueltas del modelo con
+  // resolve_user_name. Si hay 0 o varios candidatos, devuelve el error con los
+  // candidatos al modelo en la misma iteración.
   private async createTask(
     userId: string,
     args: {
-      projectId: string;
+      projectId?: string;
+      projectName?: string;
       title: string;
       description?: string;
       assignedTo?: string;
+      assigneeName?: string;
       dueDate?: string;
     }
   ) {
+    // Resolución de nombres → IDs. Si hacen falta ambos, en paralelo.
+    const needsProjectResolution = !args.projectId && !!args.projectName;
+    const needsAssigneeResolution = !args.assignedTo && !!args.assigneeName;
+
+    const [projectResolution, assigneeResolution] = await Promise.all([
+      needsProjectResolution
+        ? this.resolveProjectByName(userId, args.projectName!)
+        : Promise.resolve(null),
+      needsAssigneeResolution
+        ? this.resolveAssigneeByName(userId, args.assigneeName!)
+        : Promise.resolve(null),
+    ]);
+
+    if (projectResolution && !projectResolution.ok) {
+      return projectResolution.error;
+    }
+    if (assigneeResolution && !assigneeResolution.ok) {
+      return assigneeResolution.error;
+    }
+
+    const projectId =
+      args.projectId ??
+      (projectResolution && projectResolution.ok ? projectResolution.projectId : undefined);
+    const assignedTo =
+      args.assignedTo ??
+      (assigneeResolution && assigneeResolution.ok ? assigneeResolution.userId : undefined);
+
+    if (!projectId) {
+      return {
+        error: 'missing_project',
+        message: 'Falta el proyecto: indica projectId o projectName',
+      };
+    }
+
     // Validar que el usuario tenga acceso al proyecto
-    const userProjects = await obtenerProyectosUsuario(userId);
-    const hasAccess = userProjects.some((p) => p.id === args.projectId);
+    const userProjects = await this.cache.getProjects(userId);
+    const hasAccess = userProjects.some((p) => p.id === projectId);
 
     if (!hasAccess) {
       return {
@@ -321,12 +462,12 @@ export class ToolExecutor {
       };
     }
 
-    // Crear la tarea (el nombre del asignado ya se resolvió a ID con resolve_user_name)
+    // Crear la tarea (el nombre del asignado ya se resolvió a ID aquí arriba)
     const task = await crearTarea({
-      project_id: args.projectId,
+      project_id: projectId,
       title: args.title,
       description: args.description,
-      assigned_to: args.assignedTo,
+      assigned_to: assignedTo,
       due_date: args.dueDate,
     });
 
@@ -363,27 +504,6 @@ export class ToolExecutor {
     };
   }
 
-  // Mejora de descripciones: esta tool NO toca la base de datos.
-  // La descripción mejorada la genera el DescriptionImprover (AgentService la
-  // inyecta en los argumentos) y la actualización real se hace con
-  // update_project o update_task.
-  private async improveDescription(args: {
-    entityType: 'project' | 'task';
-    currentDescription?: string;
-    name: string;
-    improvedDescription?: string;
-  }) {
-    return {
-      entityType: args.entityType,
-      name: args.name,
-      currentDescription: args.currentDescription || '',
-      improvedDescription: args.improvedDescription ?? null,
-      message: args.improvedDescription
-        ? 'Descripción mejorada generada. Llama ahora a update_project o update_task con esta descripción.'
-        : 'No se generó una descripción mejorada. Usa la descripción actual o pide más contexto al usuario.',
-    };
-  }
-
   // Actualiza un proyecto existente validando que el usuario tenga acceso.
   private async updateProject(
     userId: string,
@@ -395,7 +515,7 @@ export class ToolExecutor {
       return { error: 'not_found', message: 'Proyecto no encontrado' };
     }
 
-    const userProjects = await obtenerProyectosUsuario(userId);
+    const userProjects = await this.cache.getProjects(userId);
     const hasAccess = userProjects.some((p) => p.id === args.projectId);
     if (!hasAccess) {
       return { error: 'access_denied', message: 'No tienes acceso a este proyecto' };
@@ -407,6 +527,10 @@ export class ToolExecutor {
       description: args.description,
       status: args.status as 'active' | 'finished' | undefined,
     });
+
+    // El nombre/estado del proyecto pudo cambiar: invalida el caché para que
+    // la próxima list_projects y el chequeo de duplicados vean los datos nuevos.
+    this.cache.invalidate(userId);
 
     // Retornar proyecto actualizado
     const updated = await obtenerProyectoPorId(args.projectId);
@@ -446,7 +570,7 @@ export class ToolExecutor {
       return { error: 'not_found', message: 'Tarea no encontrada' };
     }
 
-    const userProjects = await obtenerProyectosUsuario(userId);
+    const userProjects = await this.cache.getProjects(userId);
     const hasAccess = userProjects.some((p) => p.id === task.project_id);
     if (!hasAccess) {
       return { error: 'access_denied', message: 'No tienes acceso a esta tarea' };
@@ -514,7 +638,7 @@ export class ToolExecutor {
     }
 
     // Validar que el usuario autenticado tenga acceso al proyecto
-    const userProjects = await obtenerProyectosUsuario(userId);
+    const userProjects = await this.cache.getProjects(userId);
     const hasAccess = userProjects.some((p) => p.id === projectId);
     if (!hasAccess) {
       return {
@@ -541,6 +665,12 @@ export class ToolExecutor {
     // Agregar el miembro
     try {
       await agregarMiembro(projectId, userToAddId, memberRole.id);
+      // La lista de proyectos del usuario (con roles) cambió: invalida el caché.
+      this.cache.invalidate(userId);
+      // AC HU-04 (auditoría): el usuario AGREGADO ahora ve el proyecto en su
+      // lista; invalida TAMBIÉN su caché para que su próxima list_projects
+      // no sirva datos obsoletos desde el TTL.
+      this.cache.invalidate(userToAddId);
       return {
         success: true,
         member: {

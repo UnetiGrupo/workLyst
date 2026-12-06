@@ -25,11 +25,19 @@ import rutasGrupos from './routes/groupRoutes';
 import rutasEstatusTareas from './routes/taskStatusRoutes';
 import rutasAgent from './routes/agentRoutes';
 import { inicializarTablas } from './config/database/init';
+import { cleanupOldSessions } from './services/agent/history/HistoryStore';
 import swaggerUi from 'swagger-ui-express';
 import { swaggerSpec } from './config/swagger';
 
-// Inicializar tablas
-inicializarTablas().catch(console.error);
+// Inicializar tablas; después, limpieza best-effort de sesiones del agente
+// con más de 30 días (nunca bloquea ni rompe el arranque si falla).
+inicializarTablas()
+    .then(() =>
+        cleanupOldSessions(30).catch((error) =>
+            console.error('No se pudo limpiar sesiones antiguas del agente:', error)
+        )
+    )
+    .catch(console.error);
 
 // Documentación Swagger
 app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));

@@ -79,42 +79,32 @@ export const agentTools: ToolDefinition[] = [
     type: 'function',
     function: {
       name: 'create_task',
-      description: 'Crea una tarea dentro de un proyecto. Úsalo cuando el usuario diga "crea una tarea X asignada a Y" o similar.',
+      description: 'Crea una tarea dentro de un proyecto. Úsalo cuando el usuario diga "crea una tarea X asignada a Y" o similar. NO hace falta resolver nombres antes: puedes identificar el proyecto por projectName y el asignado por assigneeName (nombres en español tal como los dijo el usuario) y el servidor los resuelve a IDs.',
       parameters: {
         type: 'object',
         properties: {
-          projectId: { type: 'string', description: 'ID del proyecto donde se creará la tarea' },
+          projectId: { type: 'string', description: 'ID del proyecto donde se creará la tarea (alternativa a projectName)' },
+          projectName: { type: 'string', description: 'Nombre del proyecto donde se creará la tarea, tal como lo nombró el usuario (alternativa a projectId; el servidor lo resuelve a ID)' },
           title: { type: 'string', description: 'Título de la tarea' },
           description: { type: 'string', description: 'Descripción de la tarea (opcional)' },
-          assignedTo: { type: 'string', description: 'ID del usuario al que se asignará la tarea (opcional)' },
+          assignedTo: { type: 'string', description: 'ID del usuario al que se asignará la tarea (alternativa a assigneeName)' },
+          assigneeName: { type: 'string', description: 'Nombre del usuario al que se asignará la tarea, tal como lo nombró el usuario (alternativa a assignedTo; el servidor lo resuelve a ID)' },
           dueDate: { type: 'string', description: 'Fecha límite en formato ISO 8601 (opcional)' }
         },
-        required: ['projectId', 'title']
+        required: ['title']
       }
     }
   },
-  // HU-05: Mejorar descripciones
-  {
-    type: 'function',
-    function: {
-      name: 'improve_description',
-      description: 'Mejora una descripción vaga de proyecto o tarea. Úsalo cuando el usuario pida "mejora la descripción".',
-      parameters: {
-        type: 'object',
-        properties: {
-          entityType: { type: 'string', enum: ['project', 'task'], description: 'Tipo de entidad' },
-          currentDescription: { type: 'string', description: 'Descripción actual (puede estar vacía)' },
-          name: { type: 'string', description: 'Nombre del proyecto o tarea (para contexto)' }
-        },
-        required: ['entityType', 'name']
-      }
-    }
-  },
+  // HU-05: Mejora de descripciones y actualización de entidades.
+  // NOTA (auditoría spec 002): improve_description ya NO es una tool del LLM.
+  // Se ejecuta como paso posterior determinista en AgentService cuando el
+  // usuario pide "mejora la descripción de X": no consume iteraciones del loop
+  // ni aparece en el catálogo que se envía al modelo.
   {
     type: 'function',
     function: {
       name: 'update_project',
-      description: 'Actualiza un proyecto existente. Úsalo después de mejorar una descripción de proyecto.',
+      description: 'Actualiza un proyecto existente (nombre, descripción o estado). Úsalo cuando el usuario acepte aplicar una propuesta de descripción (ej: "sí, aplícala").',
       parameters: {
         type: 'object',
         properties: {
@@ -131,7 +121,7 @@ export const agentTools: ToolDefinition[] = [
     type: 'function',
     function: {
       name: 'update_task',
-      description: 'Actualiza una tarea existente. Úsalo después de mejorar una descripción de tarea.',
+      description: 'Actualiza una tarea existente (título, descripción, estado, asignado o fecha). Úsalo cuando el usuario acepte aplicar una propuesta de descripción de tarea.',
       parameters: {
         type: 'object',
         properties: {

@@ -1,11 +1,11 @@
-import { GoogleGenAI, Content, Part, FunctionDeclaration, Type, GenerateContentParameters, GenerateContentConfig, Tool } from '@google/genai';
-import { LLMProvider, Message, ToolDefinition, LLMResponse, ToolCall } from './types';
+import { GoogleGenAI, Content, Part, FunctionDeclaration, Type, GenerateContentParameters, GenerateContentConfig, Tool, GenerateContentResponse } from '@google/genai';
+import { LLMProvider, Message, ToolDefinition, LLMResponse, ToolCall, ChatOptions, TokenUsage, StreamEvent } from './types';
 
 // Proveedor de Google Gemini usando el SDK oficial @google/genai.
 export class GoogleProvider implements LLMProvider {
   name = 'google';
   private client: GoogleGenAI;
-  private model: string;
+  model: string;
 
   constructor() {
     const apiKey = process.env.GEMINI_API_KEY;
@@ -14,11 +14,14 @@ export class GoogleProvider implements LLMProvider {
     this.model = process.env.AGENT_MODEL_GOOGLE || 'gemini-2.0-flash-exp';
   }
 
-  async chat(messages: Message[], tools?: ToolDefinition[]): Promise<LLMResponse> {
+  async chat(messages: Message[], tools?: ToolDefinition[], options?: ChatOptions): Promise<LLMResponse> {
     const { contents, systemInstruction } = this.toContents(messages);
     const functionDeclarations = this.toFunctionDeclarations(tools);
 
-    const config: GenerateContentConfig = {};
+    const config: GenerateContentConfig = {
+      // Cancelación cooperativa: el SDK corta la petición HTTP si el signal se aborta.
+      ...(options?.signal && { abortSignal: options.signal }),
+    };
     if (systemInstruction !== undefined) {
       config.systemInstruction = systemInstruction;
     }
@@ -50,15 +53,96 @@ export class GoogleProvider implements LLMProvider {
         arguments: (part.functionCall!.args as Record<string, any>) ?? {},
       }));
 
+    const usage = this.toUsage(response.usageMetadata);
+
     if (toolCalls.length > 0) {
-      return { content: text || null, toolCalls, finishReason: 'tool_calls' };
+      return {
+        content: text || null,
+        toolCalls,
+        finishReason: 'tool_calls',
+        ...(usage && { usage }),
+      };
     }
 
     if (text) {
-      return { content: text, finishReason: 'stop' };
+      return { content: text, finishReason: 'stop', ...(usage && { usage }) };
     }
 
     return { content: null, finishReason: 'error' };
+  }
+
+  // Streaming nativo de Gemini con generateContentStream (async generator del SDK).
+  // Emite deltas de texto conforme llegan y, si el modelo pide herramientas,
+  // acumula los functionCall y los entrega completos en un evento tool_calls.
+  async *chatStream(messages: Message[], tools?: ToolDefinition[], options?: ChatOptions): AsyncGenerator<StreamEvent> {
+    const { contents, systemInstruction } = this.toContents(messages);
+    const functionDeclarations = this.toFunctionDeclarations(tools);
+
+    const config: GenerateContentConfig = {
+      ...(options?.signal && { abortSignal: options.signal }),
+    };
+    if (systemInstruction !== undefined) {
+      config.systemInstruction = systemInstruction;
+    }
+    if (functionDeclarations && functionDeclarations.length > 0) {
+      const geminiTool: Tool = { functionDeclarations };
+      config.tools = [geminiTool];
+    }
+
+    const request: GenerateContentParameters = {
+      model: this.model,
+      contents,
+      config,
+    };
+
+    const stream = await this.client.models.generateContentStream(request);
+
+    let toolCalls: ToolCall[] = [];
+    let usage: TokenUsage | undefined;
+
+    for await (const chunk of stream) {
+      const chunkUsage = this.toUsage(this.usageMetadataOf(chunk));
+      if (chunkUsage) usage = chunkUsage;
+
+      const parts = chunk.candidates?.[0]?.content?.parts ?? [];
+      for (const part of parts) {
+        if (typeof part.text === 'string' && part.text.length > 0) {
+          yield { type: 'token', delta: part.text };
+        }
+        if (part.functionCall) {
+          toolCalls = [
+            ...toolCalls,
+            {
+              id: part.functionCall.id || `call_${Date.now()}_${toolCalls.length}`,
+              name: part.functionCall.name!,
+              arguments: (part.functionCall.args as Record<string, any>) ?? {},
+            },
+          ];
+        }
+      }
+    }
+
+    if (toolCalls.length > 0) {
+      yield { type: 'tool_calls', calls: toolCalls };
+    }
+    yield { type: 'done', ...(usage && { usage }) };
+  }
+
+  // usageMetadata puede no venir tipado en todas las versiones del SDK: acceso defensivo.
+  private usageMetadataOf(chunk: GenerateContentResponse): { promptTokenCount?: number; candidatesTokenCount?: number } | undefined {
+    return (chunk as { usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number } }).usageMetadata;
+  }
+
+  // Mapea usageMetadata de Gemini al contrato del agente (opcional).
+  private toUsage(
+    usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number } | null
+  ): TokenUsage | undefined {
+    if (!usageMetadata) return undefined;
+    const tokensIn = typeof usageMetadata.promptTokenCount === 'number' ? usageMetadata.promptTokenCount : undefined;
+    const tokensOut =
+      typeof usageMetadata.candidatesTokenCount === 'number' ? usageMetadata.candidatesTokenCount : undefined;
+    if (tokensIn === undefined && tokensOut === undefined) return undefined;
+    return { tokensIn, tokensOut };
   }
 
   // Convierte Message[] al formato contents de Google y extrae el system instruction.

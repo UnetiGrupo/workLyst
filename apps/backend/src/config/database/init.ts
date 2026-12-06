@@ -209,6 +209,46 @@ export const inicializarTablas = async () => {
             console.log('Usuario de sistema (IA Bot) creado');
         }
 
+        // Tabla de sesiones del agente (HU-02, spec 002): memoria de conversación por usuario
+        await consulta(`
+            CREATE TABLE IF NOT EXISTS agent_sessions (
+                id VARCHAR(36) PRIMARY KEY,
+                user_id VARCHAR(36) NOT NULL,
+                summary TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            )
+        `);
+
+        // Tabla de mensajes del agente: historial persistido por sesión
+        await consulta(`
+            CREATE TABLE IF NOT EXISTS agent_messages (
+                id VARCHAR(36) PRIMARY KEY,
+                session_id VARCHAR(36) NOT NULL,
+                role VARCHAR(20) NOT NULL CHECK(role IN ('user','assistant','tool','system')),
+                content TEXT,
+                tool_calls TEXT,
+                tool_call_id VARCHAR(100),
+                name VARCHAR(100),
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (session_id) REFERENCES agent_sessions(id) ON DELETE CASCADE
+            )
+        `);
+
+        // Tabla de uso diario del agente por usuario (la consume el QuotaGuard de HU-05)
+        await consulta(`
+            CREATE TABLE IF NOT EXISTS agent_usage (
+                id VARCHAR(36) PRIMARY KEY,
+                user_id VARCHAR(36) NOT NULL,
+                day DATE NOT NULL,
+                calls INTEGER DEFAULT 0,
+                tokens_in INTEGER DEFAULT 0,
+                tokens_out INTEGER DEFAULT 0,
+                UNIQUE(user_id, day)
+            )
+        `);
+
         console.log('Tablas verificadas/creadas correctamente');
     } catch (error) {
         console.error('Error al inicializar las tablas:', error);
