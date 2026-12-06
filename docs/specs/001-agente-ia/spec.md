@@ -1,5 +1,7 @@
 # Spec 001 — Agente IA conversacional con rotación de proveedores
 
+> **Estado:** la infraestructura de proveedores (HU-01 y "Modelo de rotación") queda **superseded** por [`002-agente-free-tier`](../002-agente-free-tier/spec.md). Las HU-02 a HU-05 siguen vigentes.
+
 ## Contexto
 
 WorkLyst necesita un asistente inteligente accesible desde el backend (y consumible desde el frontend) que permita al usuario interactuar con sus proyectos y tareas en lenguaje natural: consultar qué proyectos tiene, ver sus tareas, crear proyectos con descripciones mejoradas por IA, crear tareas asignándolas a personas por nombre, y pedirle al agente que refine descripciones vagas de proyectos o tareas existentes.
@@ -17,6 +19,8 @@ El sistema rota entre múltiples proveedores de LLM gratuitos (Groq, OpenRouter,
 ## Historias de usuario
 
 ### HU-01: Infrastruktur del agente — chat básico con rotación de proveedores
+
+> **Superseded por la spec 002.** El round-robin se reemplaza por `ModelRouter` (primario + fallbacks, timeouts y cooldown). Se conservan el endpoint, los headers de auth y el system prompt.
 
 Como usuario autenticado quiero enviar un mensaje de texto al agente y recibir una respuesta en español para poder conversar con el asistente de WorkLyst.
 
@@ -168,6 +172,8 @@ Body: { "message": "string" }
 ```
 
 ### Modelo de rotación
+
+> **Superseded por la spec 002:** se reemplaza por primario + fallbacks con timeout por llamada y cooldown; no hay rotación en caso de éxito.
 
 ```
 Round-robin simple: índice global que avanza con cada petición.
