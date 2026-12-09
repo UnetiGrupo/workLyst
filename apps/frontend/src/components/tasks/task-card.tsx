@@ -1,5 +1,5 @@
 /** Tarjeta de tarea arrastrable del tablero Kanban (drag de mouse y touch). */
-import { Calendar, GripVertical } from "lucide-react";
+import { Calendar } from "lucide-react";
 import { motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -23,7 +23,13 @@ const DROP_COLUMN_SELECTOR = "[data-drop-column]";
  * Badge de estado especial para tareas con flags (vencida, agente, etc.).
  * Fondo y color según el tipo de estado.
  */
-function StatusBadge({ label, type }: { label: string; type: "overdue" | "agent" | "review" }) {
+function StatusBadge({
+	label,
+	type,
+}: {
+	label: string;
+	type: "overdue" | "agent" | "review";
+}) {
 	const style = {
 		overdue: "bg-red-50 text-red-700 border-red-200",
 		agent: "bg-blue-50 text-blue-700 border-blue-200",
@@ -31,7 +37,9 @@ function StatusBadge({ label, type }: { label: string; type: "overdue" | "agent"
 	}[type];
 
 	return (
-		<span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${style}`}>
+		<span
+			className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${style}`}
+		>
 			{label}
 		</span>
 	);
@@ -43,7 +51,10 @@ function StatusBadge({ label, type }: { label: string; type: "overdue" | "agent"
  */
 function getTaskBadge(task: Task) {
 	if (task.isOverdue && task.dueDate) {
-		return { label: `Vencida · ${formatDueDate(task.dueDate)}`, type: "overdue" as const };
+		return {
+			label: `Vencida · ${formatDueDate(task.dueDate)}`,
+			type: "overdue" as const,
+		};
 	}
 	if (task.isOverdue && !task.dueDate) {
 		return { label: "Vencida", type: "overdue" as const };
@@ -71,12 +82,7 @@ interface TaskCardProps {
 	) => Promise<void>;
 }
 
-export function TaskCard({
-	task,
-	columnColor,
-	canDrag,
-	onMoveTask,
-}: TaskCardProps) {
+export function TaskCard({ task, canDrag, onMoveTask }: TaskCardProps) {
 	// `true` mientras la tarjeta sigue al cursor: feedback visual de arrastre.
 	const [isDragging, setIsDragging] = useState(false);
 
@@ -153,10 +159,7 @@ export function TaskCard({
 				if (attemptDrop && isActive && dropTarget) {
 					const toStatus = dropTarget.dataset.dropColumn;
 					// La columna Vencida nunca acepta drops: se ignora aquí.
-					if (
-						isTaskStatusKey(toStatus) &&
-						toStatus !== task.statusKey
-					) {
+					if (isTaskStatusKey(toStatus) && toStatus !== task.statusKey) {
 						void onMoveTask(task.id, task.statusKey, toStatus);
 					}
 				}
@@ -232,13 +235,13 @@ export function TaskCard({
 		}
 		const onDragStart = (event: DragEvent) => {
 			dragStartRef.current(event);
-		}
+		};
 		const onDragEnd = () => {
 			dragEndRef.current();
-		}
+		};
 		const onTouchStart = (event: TouchEvent) => {
 			touchStartRef.current(event);
-		}
+		};
 		card.addEventListener("dragstart", onDragStart);
 		card.addEventListener("dragend", onDragEnd);
 		card.addEventListener("touchstart", onTouchStart);
@@ -263,48 +266,52 @@ export function TaskCard({
 			data-testid="task-card"
 			data-task-id={task.id}
 			data-status={task.statusKey}
-			className={`rounded-lg border border-worklyst-border bg-worklyst-surface p-3 shadow-xs transition-[transform,box-shadow,opacity] duration-200 ease-[var(--ease-out)] hover:-translate-y-0.5 hover:shadow-sm ${
+			className={`group relative rounded-lg border border-worklyst-border bg-worklyst-surface p-3 shadow-sm transition-[transform,box-shadow,opacity] duration-200 ease-[var(--ease-out)] hover:-translate-y-0.5 hover:shadow-md ${
 				canDrag ? "cursor-grab active:cursor-grabbing" : ""
 			} ${isDragging ? "opacity-40" : ""} ${task.isOptimistic ? "opacity-50" : ""}`}
 		>
-			{/* Header: título */}
-			<div className="flex items-start gap-2">
-				{canDrag && (
-					<GripVertical
-						aria-hidden="true"
-						className="mt-0.5 size-3.5 shrink-0 text-worklyst-border"
-					/>
-				)}
-				<h3 className="flex-1 text-sm font-semibold text-worklyst-text">
+			{/* Título */}
+			<div className="min-w-0">
+				<h3 className="text-sm font-medium leading-snug text-worklyst-text line-clamp-2">
 					{task.title}
 				</h3>
 			</div>
 
 			{/* Descripción (si existe) */}
 			{task.description && (
-				<p className="mt-1.5 text-xs font-normal text-worklyst-text-sub line-clamp-2">
+				<p className="mt-2 text-xs leading-relaxed text-worklyst-text-sub line-clamp-2">
 					{task.description}
 				</p>
 			)}
 
-			{/* Footer: badge + avatar */}
+			{/* Footer: asignado + badge/fecha */}
 			<div className="mt-3 flex items-center justify-between gap-2">
-				<div className="flex items-center gap-1.5">
+				{task.assignedToName ? (
+					<div
+						className="flex min-w-0 items-center gap-1.5"
+						data-testid="task-assignee"
+					>
+						<Avatar name={task.assignedToName} size="sm" />
+						<span className="truncate text-xs font-medium text-worklyst-text">
+							{task.assignedToName}
+						</span>
+					</div>
+				) : (
+					<div className="min-w-0" />
+				)}
+
+				<div className="flex shrink-0 items-center gap-1.5">
 					{badge && <StatusBadge label={badge.label} type={badge.type} />}
 					{!badge && task.dueDate && (
 						<span
 							data-testid="task-due-date"
-							className="inline-flex items-center gap-1 text-[10px] font-medium text-worklyst-text-sub"
+							className="inline-flex items-center gap-1 text-[11px] font-medium text-worklyst-text-sub"
 						>
 							<Calendar className="size-3" strokeWidth={1.5} />
 							{formatDueDate(task.dueDate)}
 						</span>
 					)}
 				</div>
-
-				{task.assignedToName && (
-					<Avatar name={task.assignedToName} size="sm" />
-				)}
 			</div>
 		</motion.article>
 	);

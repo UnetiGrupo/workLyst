@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, type Mock, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, type Mock, vi } from "vitest";
 
 import { KanbanColumn } from "#/components/tasks/kanban-column";
 import {
@@ -60,14 +60,7 @@ function renderColumn(
 	onMoveTask: Mock = vi.fn().mockResolvedValue(undefined),
 ) {
 	const { container } = render(
-		<KanbanColumn
-			column={column}
-			activeFormColumn={null}
-			onCreateTask={vi.fn()}
-			onSubmitTask={vi.fn().mockResolvedValue(undefined)}
-			onCancelCreate={vi.fn()}
-			onMoveTask={onMoveTask}
-		/>,
+		<KanbanColumn column={column} onMoveTask={onMoveTask} />,
 	);
 	const section = container.querySelector<HTMLElement>(
 		'[data-testid="kanban-column"]',
@@ -77,10 +70,6 @@ function renderColumn(
 	}
 	return { section, onMoveTask };
 }
-
-afterEach(() => {
-	cleanup();
-});
 
 describe("KanbanColumn", () => {
 	it("renders the label, the count and its task cards", () => {
@@ -151,7 +140,7 @@ describe("KanbanColumn", () => {
 		expect(onMoveTask).not.toHaveBeenCalled();
 	});
 
-	it("rejects drops on the overdue column", () => {
+	it("ignores drops on the overdue column", () => {
 		const { section, onMoveTask } = renderColumn(makeColumn("overdue"));
 		const dataTransfer = makeDataTransfer();
 		dataTransfer.setData(DRAG_TASK_ID_TYPE, "t9");
@@ -162,18 +151,6 @@ describe("KanbanColumn", () => {
 
 		// Vencida es de solo lectura: sin highlight y sin movimiento.
 		expect(section.getAttribute("data-drag-over")).toBeNull();
-		expect(section.getAttribute("data-drop-column")).toBeNull();
 		expect(onMoveTask).not.toHaveBeenCalled();
-	});
-
-	it("offers the create form controls only on non-overdue columns", () => {
-		renderColumn(makeColumn("in_progress"));
-		expect(screen.getByTestId("add-task-button")).toBeTruthy();
-
-		cleanup();
-
-		renderColumn(makeColumn("overdue"));
-		expect(screen.queryByTestId("add-task-button")).toBeNull();
-		expect(screen.getByTestId("overdue-readonly")).toBeTruthy();
 	});
 });

@@ -67,7 +67,7 @@ describe("TaskCard", () => {
 		const { card } = renderCard();
 
 		expect(screen.getByText("Tarea base")).toBeTruthy();
-		expect(screen.getByTestId("task-assignee").textContent).toBe(
+		expect(screen.getByTestId("task-assignee").textContent).toContain(
 			"Ada Lovelace",
 		);
 		expect(card.dataset.taskId).toBe("t1");
