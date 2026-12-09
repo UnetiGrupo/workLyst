@@ -129,11 +129,6 @@ export const actualizarTarea = async (id: string, datos: Partial<Task>) => {
         values.push(datos.title);
     }
 
-    if (datos.estado) {
-        updates.push(`status = $${paramIndex++}`);
-        values.push(datos.estado)
-    }
-
     if (datos.description !== undefined) {
         updates.push(`description = $${paramIndex++}`);
         values.push(datos.description);
