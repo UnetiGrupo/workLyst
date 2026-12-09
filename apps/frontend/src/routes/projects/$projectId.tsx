@@ -1,13 +1,14 @@
 // Vista del tablero Kanban de un proyecto: solo renderiza el estado del hook.
 import { createFileRoute, Navigate } from "@tanstack/react-router";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ClipboardList } from "lucide-react";
 import { useState } from "react";
 
 import { AvatarGroup } from "#/components/common/avatar";
 import { Button } from "#/components/common/button";
 import { KanbanColumn } from "#/components/tasks/kanban-column";
+import { TaskFormModal } from "#/components/tasks/task-form-modal";
 import { useProjectBoard } from "#/hooks/use-project-board";
-import type { ProjectDetail, TaskStatusKey } from "#/lib/tasks/types";
+import type { ProjectDetail } from "#/lib/tasks/types";
 import { useAuthStore } from "#/stores/auth-store";
 
 export const Route = createFileRoute("/projects/$projectId")({
@@ -112,7 +113,13 @@ function ProjectDescription({ text }: { text: string }) {
 }
 
 /** Encabezado con la información del proyecto y su progreso. */
-function BoardHeader({ project }: { project: ProjectDetail }) {
+function BoardHeader({
+	project,
+	onNewTask,
+}: {
+	project: ProjectDetail;
+	onNewTask: () => void;
+}) {
 	const completed = project.tareasCompletadas;
 	const total = project.totalTareas;
 	const percent = total > 0 ? Math.round((completed / total) * 100) : 0;
@@ -135,20 +142,28 @@ function BoardHeader({ project }: { project: ProjectDetail }) {
 
 	return (
 		<header className="anim-fade-up flex flex-col gap-3">
-			<div className="flex flex-wrap items-center gap-3">
-				<h1 className="text-2xl font-bold tracking-tight text-worklyst-text">
-					{project.nombre}
-				</h1>
-				<span
-					data-testid="project-status-badge"
-					className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${statusBadgeClass}`}
-				>
+			<div className="flex flex-wrap items-center justify-between gap-3">
+				<div className="flex flex-wrap items-center gap-3">
+					<h1 className="text-2xl font-bold tracking-tight text-worklyst-text">
+						{project.nombre}
+					</h1>
 					<span
-						aria-hidden="true"
-						className={`size-1.5 rounded-full ${statusDotClass}`}
-					/>
-					{statusLabel}
-				</span>
+						data-testid="project-status-badge"
+						className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${statusBadgeClass}`}
+					>
+						<span
+							aria-hidden="true"
+							className={`size-1.5 rounded-full ${statusDotClass}`}
+						/>
+						{statusLabel}
+					</span>
+				</div>
+				<Button
+					className="h-10 bg-primary-600 hover:bg-primary-700"
+					onClick={onNewTask}
+				>
+					Nueva Tarea
+				</Button>
 			</div>
 
 			<div className="flex flex-wrap items-center gap-4">
@@ -193,12 +208,14 @@ function BoardHeader({ project }: { project: ProjectDetail }) {
 				</div>
 			</div>
 
-			{project.descripcion && (
-				<ProjectDescription text={project.descripcion} />
-			)}
+			{project.descripcion && <ProjectDescription text={project.descripcion} />}
 
-			<div role="tablist" className="flex items-center gap-1 border-b border-worklyst-border">
+			<div
+				role="tablist"
+				className="flex items-center gap-1 border-b border-worklyst-border"
+			>
 				<button
+					type="button"
 					role="tab"
 					aria-selected="true"
 					className="border-b-2 border-primary-500 px-3 py-2 text-xs font-semibold text-primary-600"
@@ -206,6 +223,7 @@ function BoardHeader({ project }: { project: ProjectDetail }) {
 					Tablero
 				</button>
 				<button
+					type="button"
 					role="tab"
 					aria-selected="false"
 					className="border-b-2 border-transparent px-3 py-2 text-xs font-medium text-worklyst-text-sub hover:text-worklyst-text"
@@ -213,6 +231,7 @@ function BoardHeader({ project }: { project: ProjectDetail }) {
 					Lista
 				</button>
 				<button
+					type="button"
 					role="tab"
 					aria-selected="false"
 					className="border-b-2 border-transparent px-3 py-2 text-xs font-medium text-worklyst-text-sub hover:text-worklyst-text"
@@ -224,6 +243,32 @@ function BoardHeader({ project }: { project: ProjectDetail }) {
 	);
 }
 
+/** Estado vacío cuando no hay tareas en el proyecto. */
+function BoardEmptyState({ onNewTask }: { onNewTask: () => void }) {
+	return (
+		<div className="anim-fade-up mt-12 flex flex-col items-center justify-center gap-4 rounded-lg border-2 border-dashed border-worklyst-border bg-worklyst-tiza px-8 py-16 text-center">
+			<div className="flex size-16 items-center justify-center rounded-full bg-primary-100">
+				<ClipboardList className="size-8 text-primary-600" />
+			</div>
+			<div className="flex flex-col gap-2">
+				<h3 className="text-lg font-semibold text-worklyst-text">
+					No hay tareas todavía
+				</h3>
+				<p className="text-sm text-worklyst-text-sub">
+					Crea tu primera tarea para comenzar a organizar tu proyecto
+				</p>
+			</div>
+			<button
+				type="button"
+				onClick={onNewTask}
+				className="rounded-lg bg-primary-600 px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-primary-700"
+			>
+				Crear primera tarea
+			</button>
+		</div>
+	);
+}
+
 function ProjectBoardView() {
 	const isGuest = useAuthStore((state) => state.status === "guest");
 	const { projectId } = Route.useParams();
@@ -231,24 +276,43 @@ function ProjectBoardView() {
 		boardStatus,
 		boardError,
 		project,
+		tasks,
 		columns,
-		activeFormColumn,
-		openCreateForm,
-		closeCreateForm,
 		createTask,
 		moveTask,
 		toast,
 	} = useProjectBoard(projectId);
 
-	// El envío cierra el form solo si la creación tuvo éxito; si el backend
-	// falla, `createTask` lanza, el form permanece abierto y el hook pinta
-	// el toast tras hacer el rollback de la tarjeta optimista.
-	const handleSubmitTask = async (
-		columnKey: TaskStatusKey,
-		title: string,
-	): Promise<void> => {
-		await createTask(columnKey, title);
-		closeCreateForm();
+	const [taskModalOpen, setTaskModalOpen] = useState(false);
+	const [taskFormError, setTaskFormError] = useState<string | null>(null);
+
+	// El modal de creación nace con la tarea en la columna "Pendiente";
+	// si el backend falla el hook muestra el toast tras hacer rollback
+	// de la tarjeta optimista.
+	const handleNewTask = async (values: {
+		titulo: string;
+		descripcion: string;
+		assignedTo: string | null;
+	}) => {
+		setTaskFormError(null);
+		try {
+			await createTask(
+				"pending",
+				values.titulo,
+				values.descripcion || undefined,
+				values.assignedTo || undefined,
+			);
+			setTaskModalOpen(false);
+		} catch (error) {
+			const errorMessage =
+				error instanceof Error ? error.message : "No se pudo crear la tarea";
+			setTaskFormError(errorMessage);
+		}
+	};
+
+	const openTaskModal = () => {
+		setTaskFormError(null);
+		setTaskModalOpen(true);
 	};
 
 	if (isGuest) {
@@ -263,24 +327,24 @@ function ProjectBoardView() {
 
 			{boardStatus === "ready" && project && (
 				<>
-					<BoardHeader project={project} />
+					<BoardHeader project={project} onNewTask={openTaskModal} />
 
-					<div
-						data-testid="kanban-board"
-						className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-3"
-					>
-						{columns.map((column) => (
-							<KanbanColumn
-								key={column.key}
-								column={column}
-								activeFormColumn={activeFormColumn}
-								onCreateTask={openCreateForm}
-								onSubmitTask={handleSubmitTask}
-								onCancelCreate={closeCreateForm}
-								onMoveTask={moveTask}
-							/>
-						))}
-					</div>
+					{tasks.length === 0 ? (
+						<BoardEmptyState onNewTask={openTaskModal} />
+					) : (
+						<div
+							data-testid="kanban-board"
+							className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-4"
+						>
+							{columns.map((column) => (
+								<KanbanColumn
+									key={column.key}
+									column={column}
+									onMoveTask={moveTask}
+								/>
+							))}
+						</div>
+					)}
 				</>
 			)}
 
@@ -294,6 +358,19 @@ function ProjectBoardView() {
 				>
 					{toast.message}
 				</div>
+			)}
+
+			{project && (
+				<TaskFormModal
+					open={taskModalOpen}
+					projectName={project.nombre}
+					projectStatus={project.estado === "active" ? "Activo" : "Finalizado"}
+					members={project.miembros}
+					pending={false}
+					error={taskFormError}
+					onSubmit={handleNewTask}
+					onClose={() => setTaskModalOpen(false)}
+				/>
 			)}
 		</div>
 	);

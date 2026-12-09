@@ -1,9 +1,10 @@
+import type { HTMLAttributes } from "react";
+
 import { getInitials } from "#/lib/projects/format-date";
 
-interface AvatarProps {
+interface AvatarProps extends HTMLAttributes<HTMLDivElement> {
 	name?: string | null;
 	size?: "sm" | "md";
-	className?: string;
 	/** Resaltar con borde distintivo (para el creador). */
 	highlighted?: boolean;
 }
@@ -32,7 +33,13 @@ function getColorForName(name: string | undefined | null): string {
 	return COLORS[index];
 }
 
-export function Avatar({ name, size = "sm", className = "", highlighted = false }: AvatarProps) {
+export function Avatar({
+	name,
+	size = "sm",
+	className = "",
+	highlighted = false,
+	...props
+}: AvatarProps) {
 	const initials = getInitials(name);
 	const colorClass = getColorForName(name);
 	const sizeClass = SIZE_CLASSES[size];
@@ -41,6 +48,7 @@ export function Avatar({ name, size = "sm", className = "", highlighted = false 
 		<div
 			className={`relative flex shrink-0 items-center justify-center rounded-full font-semibold ${sizeClass} ${colorClass} ${className}`}
 			title={name || ""}
+			{...props}
 		>
 			{initials}
 			{highlighted && (
@@ -61,7 +69,12 @@ interface AvatarGroupProps {
 	highlightName?: string | null;
 }
 
-export function AvatarGroup({ names, max = 3, size = "sm", highlightName = null }: AvatarGroupProps) {
+export function AvatarGroup({
+	names,
+	max = 3,
+	size = "sm",
+	highlightName = null,
+}: AvatarGroupProps) {
 	const visible = names.slice(0, max);
 	const remaining = names.length - max;
 
