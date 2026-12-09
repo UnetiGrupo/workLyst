@@ -198,7 +198,7 @@ describe("useProjectBoard createTask", () => {
 		});
 
 		// La tarjeta optimista ya está en Pendiente antes de la respuesta.
-		expect(service.createTask).toHaveBeenCalledWith("p1", "Nueva tarea");
+		expect(service.createTask).toHaveBeenCalledWith("p1", "Nueva tarea", undefined, undefined);
 		const optimistic = result.current.tasks[0];
 		expect(optimistic.title).toBe("Nueva tarea");
 		expect(optimistic.statusKey).toBe("pending");

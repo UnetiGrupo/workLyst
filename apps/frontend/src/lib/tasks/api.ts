@@ -22,7 +22,12 @@ import {
 export interface TasksService {
 	getProjectDetail(projectId: string): Promise<ProjectDetail>;
 	listTasks(projectId: string): Promise<Task[]>;
-	createTask(projectId: string, title: string): Promise<Task>;
+	createTask(
+		projectId: string,
+		title: string,
+		description?: string,
+		assignedTo?: string,
+	): Promise<Task>;
 	updateTaskStatus(taskId: string, statusKey: TaskStatusKey): Promise<Task>;
 }
 
@@ -127,12 +132,21 @@ export const tasksService: TasksService = {
 		}
 	},
 
-	async createTask(projectId: string, title: string): Promise<Task> {
+	async createTask(
+		projectId: string,
+		title: string,
+		description?: string,
+		assignedTo?: string,
+	): Promise<Task> {
 		try {
 			const response = await api.post<{
 				mensaje: string;
 				tarea: BackendTask;
-			}>(`/api/projects/${projectId}/tasks`, { titulo: title });
+			}>(`/api/projects/${projectId}/tasks`, {
+				titulo: title,
+				descripcion: description,
+				asignado_a: assignedTo,
+			});
 			const tarea = BackendTaskSchema.parse(response.data.tarea);
 			return mapBackendTask(tarea);
 		} catch (error) {

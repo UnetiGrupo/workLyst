@@ -38,7 +38,12 @@ export interface UseProjectBoardResult {
 	openCreateForm: (columnKey: TaskStatusKey) => void;
 	closeCreateForm: () => void;
 	/** Crea la tarea con UI optimista; lanza si el backend falla. */
-	createTask: (columnKey: TaskStatusKey, title: string) => Promise<void>;
+	createTask: (
+		columnKey: TaskStatusKey,
+		title: string,
+		description?: string,
+		assignedTo?: string,
+	) => Promise<void>;
 	/**
 	 * Mover una tarea a otra columna con UI optimista: actualiza al instante,
 	 * revierte y avisa con un toast si el backend falla.
@@ -153,7 +158,12 @@ export function useProjectBoard(
 	}, []);
 
 	const createTask = useCallback(
-		async (columnKey: TaskStatusKey, title: string): Promise<void> => {
+		async (
+			columnKey: TaskStatusKey,
+			title: string,
+			description?: string,
+			assignedTo?: string,
+		): Promise<void> => {
 			if (columnKey === "overdue") {
 				return;
 			}
@@ -165,11 +175,11 @@ export function useProjectBoard(
 				id: tempId,
 				projectId,
 				title,
-				description: null,
+				description: description || null,
 				statusLabel,
 				statusKey: columnKey,
 				statusColor: null,
-				assignedTo: null,
+				assignedTo: assignedTo || null,
 				assignedToName: null,
 				dueDate: null,
 				createdAt: new Date().toISOString(),
@@ -179,7 +189,12 @@ export function useProjectBoard(
 
 			try {
 				// Crear: el backend siempre la deja en "Pendiente".
-				let task = await service.createTask(projectId, title);
+				let task = await service.createTask(
+					projectId,
+					title,
+					description,
+					assignedTo,
+				);
 
 				// Si se creó en otra columna, se mueve al estado elegido.
 				if (columnKey !== "pending") {

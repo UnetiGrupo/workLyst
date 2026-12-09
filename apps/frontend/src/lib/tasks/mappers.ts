@@ -13,13 +13,13 @@ const STATUS_KEY_MAP: Record<string, TaskStatusKey> = {
 	Pendiente: "pending",
 	"En Progreso": "in_progress",
 	Completada: "completed",
-	Vencida: "pending", // Vencida se mapea a Pendiente con flag isOverdue
+	Vencida: "overdue",
 	// Fallback para variantes en minúsculas u otros formatos del backend.
 	pendiente: "pending",
 	en_progreso: "in_progress",
 	"en progreso": "in_progress",
 	completada: "completed",
-	vencida: "pending",
+	vencida: "overdue",
 };
 
 /** Traduce el label del estado a la key de columna; desconocidos van a Pendiente. */
@@ -77,10 +77,11 @@ export const DEFAULT_STATUS_COLORS: Record<TaskStatusKey, string> = {
 	pending: "#94A3B8",
 	in_progress: "#3B82F6",
 	completed: "#22C55E",
+	overdue: "#EF4444",
 };
 
 /**
- * Agrupa las tareas en las 3 columnas del tablero, siempre en el mismo orden
+ * Agrupa las tareas en las 4 columnas del tablero, siempre en el mismo orden
  * y con arrays vacíos para los estados sin tareas.
  */
 export function buildKanbanColumns(tasks: Task[]): KanbanColumn[] {
@@ -93,7 +94,7 @@ export function buildKanbanColumns(tasks: Task[]): KanbanColumn[] {
 		},
 		{
 			key: "in_progress",
-			label: "En progreso",
+			label: "En Progreso",
 			color: DEFAULT_STATUS_COLORS.in_progress,
 			tasks: [],
 		},
@@ -101,6 +102,12 @@ export function buildKanbanColumns(tasks: Task[]): KanbanColumn[] {
 			key: "completed",
 			label: "Completada",
 			color: DEFAULT_STATUS_COLORS.completed,
+			tasks: [],
+		},
+		{
+			key: "overdue",
+			label: "Vencida",
+			color: DEFAULT_STATUS_COLORS.overdue,
 			tasks: [],
 		},
 	];

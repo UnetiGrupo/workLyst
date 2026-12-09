@@ -20,7 +20,7 @@ export const BackendTaskSchema = z.object({
 export type BackendTask = z.infer<typeof BackendTaskSchema>;
 
 /** Keys de estado para agrupar las tareas en columnas del tablero. */
-export type TaskStatusKey = "pending" | "in_progress" | "completed";
+export type TaskStatusKey = "pending" | "in_progress" | "completed" | "overdue";
 
 /** Tarea en su modelo de UI: campos normalizados en inglés. */
 export interface Task {
