@@ -148,4 +148,50 @@ describe("filterProjects", () => {
 			]);
 		});
 	});
+
+	describe("ordering", () => {
+		it("sorts projects by creadoEn DESC (most recent first)", () => {
+			const projects = [
+				makeProject({ id: "oldest", creadoEn: "2026-01-01" }),
+				makeProject({ id: "newest", creadoEn: "2026-12-01" }),
+				makeProject({ id: "middle", creadoEn: "2026-06-15" }),
+			];
+			const result = filterProjects(projects, NO_FILTERS);
+			expect(result.map((p) => p.id)).toEqual(["newest", "middle", "oldest"]);
+		});
+
+		it("maintains order even when filters are applied", () => {
+			const projects = [
+				makeProject({
+					id: "a",
+					nombre: "Alpha",
+					creadoEn: "2026-01-01",
+					estado: "active",
+				}),
+				makeProject({
+					id: "b",
+					nombre: "Beta",
+					creadoEn: "2026-12-01",
+					estado: "active",
+				}),
+				makeProject({
+					id: "c",
+					nombre: "Gamma",
+					creadoEn: "2026-06-15",
+					estado: "finished",
+				}),
+			];
+			const result = filterProjects(projects, { ...NO_FILTERS, status: "active" });
+			expect(result.map((p) => p.id)).toEqual(["b", "a"]);
+		});
+
+		it("handles projects with the same creation date", () => {
+			const projects = [
+				makeProject({ id: "a", creadoEn: "2026-06-01T10:00:00Z" }),
+				makeProject({ id: "b", creadoEn: "2026-06-01T10:00:00Z" }),
+			];
+			const result = filterProjects(projects, NO_FILTERS);
+			expect(result).toHaveLength(2);
+		});
+	});
 });

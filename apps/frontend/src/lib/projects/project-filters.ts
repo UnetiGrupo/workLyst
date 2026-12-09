@@ -17,13 +17,18 @@ export function filterProjects(
 	filters: ProjectFilters,
 ): Project[] {
 	const term = filters.search.trim().toLowerCase();
-	return projects.filter((project) => {
-		if (term && !project.nombre.toLowerCase().includes(term)) {
-			return false;
-		}
-		if (filters.status !== "todos" && project.estado !== filters.status) {
-			return false;
-		}
-		return true;
-	});
+	return projects
+		.filter((project) => {
+			if (term && !project.nombre.toLowerCase().includes(term)) {
+				return false;
+			}
+			if (filters.status !== "todos" && project.estado !== filters.status) {
+				return false;
+			}
+			return true;
+		})
+		.sort((a, b) => {
+			// Ordenar por fecha de creación DESC (más recientes primero)
+			return new Date(b.creadoEn).getTime() - new Date(a.creadoEn).getTime();
+		});
 }
