@@ -111,7 +111,7 @@ export function ProjectCard({
 		>
 			<article
 				style={{ animationDelay: `${staggerDelay(index)}ms` }}
-				className="anim-fade-up flex flex-col rounded-xl border border-worklyst-border bg-worklyst-surface shadow-xs transition-[transform,box-shadow] duration-200 ease-[var(--ease-out)] hover:-translate-y-0.5 hover:shadow-md cursor-pointer"
+				className="anim-fade-up flex flex-col rounded-xl border border-worklyst-border bg-worklyst-surface shadow-xs transition-all duration-300 ease-out hover:-translate-y-0.5 hover:shadow-md cursor-pointer"
 			>
 				{/* Header */}
 				<div className="flex items-start justify-between gap-2 p-4 pb-3">

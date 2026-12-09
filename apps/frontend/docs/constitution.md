@@ -7,7 +7,7 @@ Este documento define las reglas innegociables de arquitectura, producto y proce
 
 1. **IA como corazón, no como añadido.** El agente de IA es el punto de entrada principal (⌘K), no una funcionalidad secundaria. Toda decisión de UX debe priorizar la interacción con IA.
 
-2. **Español nativo.** La UI, los mensajes de error y la documentación de producto están en español. El código y los comentarios técnicos en inglés. Nunca mezclar.
+2. **Español nativo.** La UI, los mensajes de error, la documentación de producto y los comentarios técnicos están en español. El código en inglés. Nunca mezclar.
 
 3. **Componentes con shadcn + marca propia.** Los componentes base (botones, inputs, selects, etc.) usan shadcn/ui personalizados con los tokens de DESIGN.md (Primary 600, Plus Jakarta Sans, escala Worklyst). No se traen otras librerías de UI (MUI, Ant Design) sin aprobación.
 
