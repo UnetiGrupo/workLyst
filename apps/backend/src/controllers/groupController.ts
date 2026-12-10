@@ -8,7 +8,9 @@ import {
     eliminarGrupoLogico,
     agregarMiembro,
     eliminarMiembro,
-    obtenerMiembrosGrupo
+    obtenerMiembrosGrupo,
+    contarMiembrosGrupo,
+    contarProyectosGrupo
 } from '../models/groupModel';
 import { buscarUsuarioPorId } from '../models/userModel';
 
@@ -20,6 +22,8 @@ const mapearGrupo = (g: any) => ({
     creador: g.owner_name, // Ya viene con el nombre por el join
     estado: g.status_name, // Ya viene con el nombre por el join
     creado_en: g.created_at,
+    total_miembros: g.total_miembros ?? 0,
+    total_proyectos: g.total_proyectos ?? 0
     // actualiz_en: g.updated_at
 });
 
@@ -75,7 +79,19 @@ export const listarMisGrupos = async (req: AuthRequest, res: Response): Promise<
         }
 
         const grupos = await obtenerGruposUsuario(userId);
-        res.json(grupos.map(mapearGrupo));
+
+        // Enriquecer cada grupo con conteos de miembros y proyectos
+        const gruposEnriquecidos = await Promise.all(
+            grupos.map(async (g: any) => {
+                const [totalMiembros, totalProyectos] = await Promise.all([
+                    contarMiembrosGrupo(g.id),
+                    contarProyectosGrupo(g.id)
+                ]);
+                return { ...g, total_miembros: totalMiembros, total_proyectos: totalProyectos };
+            })
+        );
+
+        res.json(gruposEnriquecidos.map(mapearGrupo));
     } catch (error) {
         console.error(error);
         res.status(500).json({ mensaje: 'Error al obtener grupos' });

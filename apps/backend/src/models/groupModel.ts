@@ -169,3 +169,17 @@ export const obtenerMiembrosGrupo = async (groupId: string) => {
     `;
     return await consulta(sql, [groupId]);
 };
+
+// Cuenta los miembros activos de un grupo
+export const contarMiembrosGrupo = async (groupId: string): Promise<number> => {
+    const sql = `SELECT COUNT(*) as total FROM group_members WHERE group_id = $1`;
+    const result = await consulta(sql, [groupId]);
+    return parseInt(result[0]?.total || '0', 10);
+};
+
+// Cuenta los proyectos vinculados a un grupo
+export const contarProyectosGrupo = async (groupId: string): Promise<number> => {
+    const sql = `SELECT COUNT(*) as total FROM projects WHERE group_id = $1`;
+    const result = await consulta(sql, [groupId]);
+    return parseInt(result[0]?.total || '0', 10);
+};

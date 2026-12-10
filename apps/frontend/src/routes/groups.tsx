@@ -1,156 +1,213 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { Bot, Plus, Sparkles, Users, X } from "lucide-react";
-import { motion } from "motion/react";
+import { createFileRoute, Navigate } from "@tanstack/react-router";
+import { AlertTriangle, Plus, Users } from "lucide-react";
 import { useState } from "react";
+
+import { Button } from "#/components/common/button";
 import { SearchBar } from "#/components/common/search-bar";
-import { GROUPS_MOCK, type GroupItem } from "#/data/groups-mocks";
+import { GroupCard } from "#/components/groups/group-card";
+import { GroupFormModal } from "#/components/groups/group-form-modal";
+import { useGroups } from "#/hooks/use-groups";
+import type { GroupFormValues } from "#/lib/groups/types";
+import { useAuthStore } from "#/stores/auth-store";
 
-export const Route = createFileRoute("/groups")({
-	component: RouteComponent,
-});
+export const Route = createFileRoute("/groups")({ component: GroupsView });
 
-function RouteComponent() {
-	const [activeTab, setActiveTab] = useState<"mis-grupos" | "explorar">(
-		"mis-grupos",
+const GRID_SKELETON_KEYS = ["a", "b", "c"];
+
+/** Bloque gris de placeholder dentro de una tarjeta esqueleto. */
+function SkeletonLine({ className }: { className: string }) {
+	return (
+		<div
+			className={`animate-pulse rounded-lg bg-worklyst-border/60 ${className}`}
+		/>
 	);
-	const [showWelcomeCard, setShowWelcomeCard] = useState(true);
-	const [groups] = useState<GroupItem[]>(GROUPS_MOCK);
+}
+
+function GridSkeleton() {
+	return (
+		<section
+			aria-label="Cargando grupos"
+			aria-busy="true"
+			className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
+		>
+			{GRID_SKELETON_KEYS.map((key) => (
+				<div
+					key={key}
+					className="flex flex-col gap-3 rounded-lg border border-worklyst-border bg-worklyst-surface p-5 shadow-xs"
+				>
+					<div className="flex items-center gap-3">
+						<SkeletonLine className="h-10 w-10" />
+						<div className="flex-1 space-y-2">
+							<SkeletonLine className="h-4 w-2/3" />
+							<SkeletonLine className="h-3 w-1/2" />
+						</div>
+					</div>
+					<SkeletonLine className="h-3 w-full" />
+					<SkeletonLine className="h-3 w-2/3" />
+				</div>
+			))}
+		</section>
+	);
+}
+
+function ListError({
+	message,
+	onRetry,
+}: {
+	message: string | null;
+	onRetry: () => void;
+}) {
+	return (
+		<div
+			role="alert"
+			className="flex flex-col items-center gap-3 rounded-lg border border-red-200 bg-red-50 px-6 py-10 text-center"
+		>
+			<AlertTriangle className="size-8 text-red-500" strokeWidth={1.5} />
+			<p className="text-sm font-medium text-red-600">
+				{message ?? "No pudimos cargar los grupos."}
+			</p>
+			<Button onClick={onRetry}>Reintentar</Button>
+		</div>
+	);
+}
+
+function EmptyGroups({ onCreate }: { onCreate: () => void }) {
+	return (
+		<div
+			data-testid="empty-groups"
+			className="anim-fade-up flex flex-col items-center gap-4 rounded-lg border border-dashed border-worklyst-border bg-worklyst-surface px-6 py-12 text-center"
+		>
+			<div className="flex size-12 items-center justify-center rounded-full bg-primary-100">
+				<Users className="size-6 text-primary-600" strokeWidth={1.5} />
+			</div>
+			<div className="space-y-1">
+				<p className="text-sm font-semibold text-worklyst-text">
+					No hay grupos todavía
+				</p>
+				<p className="text-xs font-normal text-worklyst-text-sub">
+					Crea tu primer grupo para organizar tus proyectos en equipo
+				</p>
+			</div>
+			<Button onClick={onCreate}>Crear primer grupo</Button>
+		</div>
+	);
+}
+
+export function GroupsView() {
+	const isGuest = useAuthStore((state) => state.status === "guest");
+
+	const {
+		groups,
+		listStatus,
+		listError,
+		load,
+		createPending,
+		createError,
+		createGroup,
+		dismissCreateError,
+	} = useGroups();
+
+	const [modalOpen, setModalOpen] = useState(false);
 	const [searchQuery, setSearchQuery] = useState("");
 
-	// Filtrado simple por término de búsqueda
+	// Filtrado client-side simple por nombre.
 	const filteredGroups = groups.filter((group) =>
-		group.name.toLowerCase().includes(searchQuery.toLowerCase()),
+		group.nombre.toLowerCase().includes(searchQuery.trim().toLowerCase()),
 	);
+	const isEmpty = groups.length === 0;
+	const hasNoResults = !isEmpty && filteredGroups.length === 0;
+
+	const openModal = () => {
+		dismissCreateError();
+		setModalOpen(true);
+	};
+
+	const handleCreate = async (values: GroupFormValues, memberIds: string[]) => {
+		// Solo se cierra si la creación terminó bien: en error el modal
+		// conserva el formulario y muestra el mensaje del servicio.
+		const created = await createGroup(values, memberIds);
+		if (created) {
+			setModalOpen(false);
+		}
+	};
+
+	if (isGuest) {
+		return <Navigate to="/auth/signin" />;
+	}
 
 	return (
-		<div className="min-h-screen px-4 pt-6 flex flex-col gap-5 font-display">
-			<header className="flex flex-col gap-2">
-				<h1 className="text-2xl font-bold text-worklyst-text">
-					Grupos y Comunidades
-				</h1>
-				<p className="text-xs text-worklyst-text-sub">
-					Conecta con personas, grupos y comunidades que comparten intereses y
-					objetivos.
-				</p>
+		<div className="mx-auto w-full max-w-7xl px-4 py-4 font-display text-worklyst-text md:px-6 lg:px-8">
+			<header className="flex items-start justify-between gap-4">
+				<div className="flex flex-col gap-1">
+					<h1 className="anim-fade-up text-2xl font-bold tracking-tight text-worklyst-text">
+						Grupos
+					</h1>
+					<p
+						style={{ animationDelay: "50ms" }}
+						className="anim-fade-up text-xs font-normal text-worklyst-text-sub"
+					>
+						Organiza tus proyectos en grupos y colabora con tu equipo.
+					</p>
+				</div>
+				<div className="flex items-center gap-3">
+					<SearchBar
+						searchQuery={searchQuery}
+						setSearchQuery={setSearchQuery}
+						placeholder="Buscar grupos..."
+						className="h-10 w-96"
+					/>
+					<Button
+						onClick={openModal}
+						className="h-10 bg-primary-600 hover:bg-primary-700"
+					>
+						Nuevo grupo
+					</Button>
+				</div>
 			</header>
 
-			{/* 2. BARRA DE BÚSQUEDA */}
-			<SearchBar
-				searchQuery={searchQuery}
-				setSearchQuery={setSearchQuery}
-				placeholder="Buscar Grupos o Comunidades..."
-			/>
+			<div data-testid="groups-grid" className="mt-5">
+				{listStatus === "loading" && <GridSkeleton />}
 
-			{/* 3. TABS / NAVEGACIÓN SECUNDARIA */}
-			<nav className="flex border-b border-worklyst-border">
-				<button
-					type="button"
-					onClick={() => setActiveTab("mis-grupos")}
-					className={`pb-2 px-2 text-sm font-semibold font-mono transition-colors relative ${
-						activeTab === "mis-grupos"
-							? "text-primary-600"
-							: "text-worklyst-text-sub"
-					}`}
-				>
-					Mis Grupos
-					{activeTab === "mis-grupos" && (
-						<motion.span
-							layoutId="underline"
-							className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary-600 rounded-full"
-						/>
-					)}
-				</button>
+				{listStatus === "error" && (
+					<ListError message={listError} onRetry={() => void load()} />
+				)}
 
-				<button
-					type="button"
-					onClick={() => setActiveTab("explorar")}
-					className={`pb-2 px-6 text-sm font-semibold font-mono transition-colors relative ${
-						activeTab === "explorar"
-							? "text-primary-600"
-							: "text-worklyst-text-sub"
-					}`}
-				>
-					Explorar
-					{activeTab === "explorar" && (
-						<motion.span
-							layoutId="underline"
-							className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary-600 rounded-full"
-						/>
-					)}
-				</button>
-			</nav>
+				{listStatus === "ready" && isEmpty && (
+					<EmptyGroups onCreate={openModal} />
+				)}
 
-			{/* 4. TARJETA BIENVENIDA / ONBOARDING (Función Personalizada) */}
-			{showWelcomeCard && (
-				<section className="bg-primary-50 border border-primary-200 rounded-lg p-4 relative flex flex-col gap-2">
-					<button
-						type="button"
-						onClick={() => setShowWelcomeCard(false)}
-						className="absolute top-3 right-3 text-worklyst-text-sub hover:text-worklyst-text"
-						aria-label="Cerrar mensaje"
-					>
-						<X size={16} />
-					</button>
-					<div className="flex items-center gap-2 text-primary-700 font-bold text-sm font-mono">
-						<Sparkles size={18} />
-						¡Crea tu Comunidad y Trabaja en Equipo!
-					</div>
-					<p className="text-xs text-worklyst-text-sub leading-relaxed">
-						Aquí puedes unirte a salas de discusión de tu universidad o crear
-						tus propios grupos de proyectos para colaborar en tiempo real.
+				{listStatus === "ready" && hasNoResults && (
+					<p className="py-12 text-center text-sm text-worklyst-text-sub">
+						No encontramos grupos con ese nombre.
 					</p>
-				</section>
-			)}
+				)}
 
-			{/* 5. LISTA DE TARJETAS DE GRUPOS */}
-			<section className="flex flex-col gap-4">
-				{filteredGroups.map((group) => (
-					<article
-						key={group.id}
-						className="bg-worklyst-surface border border-worklyst-border rounded-lg p-5 shadow-sm flex flex-col gap-3"
-					>
-						{/* Cabecera del Grupo */}
-						<div className="flex items-start gap-3">
-							<div className="w-10 h-10 rounded-lg bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
-								<Bot size={22} />
-							</div>
-							<div className="flex flex-col">
-								<h2 className="font-bold text-worklyst-text text-base leading-tight">
-									{group.name}
-								</h2>
+				{listStatus === "ready" && !isEmpty && !hasNoResults && (
+					<div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+						{filteredGroups.map((group) => (
+							<GroupCard key={group.id} group={group} />
+						))}
+					</div>
+				)}
+			</div>
 
-								<div className="flex items-center gap-1.5 text-worklyst-text-sub font-mono text-xs mt-1">
-									<Users size={14} />
-									<span>{group.membersCount} Miembros</span>
-								</div>
-							</div>
-						</div>
-						{/* Descripción */}
-						<p className="text-xs text-worklyst-text-sub leading-relaxed">
-							{group.description}
-						</p>
-
-						{/* Acción */}
-						<div className="flex justify-end pt-1">
-							<button
-								type="button"
-								className="bg-primary-600 hover:bg-primary-700 active:bg-primary-800 text-white text-xs font-mono font-medium px-5 py-2.5 rounded-lg transition-colors"
-							>
-								Ver Grupo
-							</button>
-						</div>
-					</article>
-				))}
-			</section>
-
-			{/* 6. BOTÓN FLOTANTE (FAB) PARA CREAR GRUPO */}
+			{/* Botón flotante de creación (solo móvil) */}
 			<button
 				type="button"
-				className="md:hidden flex items-center justify-center fixed bottom-24 right-5 w-14 h-14 bg-primary-600 hover:bg-primary-700 active:scale-95 text-white rounded-2xl shadow-lg shadow-primary-600/30 transition-all z-40"
+				onClick={openModal}
+				className="fixed right-5 bottom-24 z-40 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary-600 text-white shadow-lg shadow-primary-600/30 transition-all hover:bg-primary-700 active:scale-95 md:hidden"
 				aria-label="Crear Grupo"
 			>
 				<Plus size={28} />
 			</button>
+
+			<GroupFormModal
+				open={modalOpen}
+				pending={createPending}
+				error={createError}
+				onSubmit={handleCreate}
+				onClose={() => setModalOpen(false)}
+			/>
 		</div>
 	);
 }

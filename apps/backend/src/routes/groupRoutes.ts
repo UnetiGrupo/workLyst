@@ -35,6 +35,12 @@ const router = Router();
  *         creado_en:
  *           type: string
  *           format: date-time
+ *         total_miembros:
+ *           type: integer
+ *           description: Cantidad de miembros del grupo
+ *         total_proyectos:
+ *           type: integer
+ *           description: Cantidad de proyectos vinculados al grupo
  */
 
 // Crear grupo

@@ -94,6 +94,9 @@ const router = Router();
  *                 items:
  *                   type: string
  *                   description: IDs de los usuarios a agregar
+ *               grupoId:
+ *                 type: string
+ *                 description: ID del grupo al que vincular el proyecto (opcional)
  *     responses:
  *       201:
  *         description: Proyecto creado exitosamente

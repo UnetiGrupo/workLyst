@@ -1,10 +1,18 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ProjectFormModal } from "#/components/projects/project-form-modal";
+import { groupsService } from "#/lib/groups/groups-api";
+import type { Group } from "#/lib/groups/types";
 import type { Project, ProjectFormValues } from "#/lib/projects/types";
+
+vi.mock("#/lib/groups/groups-api", () => ({
+	groupsService: {
+		list: vi.fn(),
+	},
+}));
 
 function makeProject(overrides: Partial<Project> = {}): Project {
 	return {
@@ -19,6 +27,24 @@ function makeProject(overrides: Partial<Project> = {}): Project {
 		...overrides,
 	};
 }
+
+function makeGroup(overrides: Partial<Group> = {}): Group {
+	return {
+		id: "g1",
+		nombre: "Grupo Alfa",
+		descripcion: null,
+		creador: "Ada Lovelace",
+		creadoEn: "2026-01-01",
+		totalMiembros: 2,
+		totalProyectos: 0,
+		...overrides,
+	};
+}
+
+const defaultGroups: Group[] = [
+	makeGroup(),
+	makeGroup({ id: "g2", nombre: "Grupo Beta" }),
+];
 
 interface ModalProps {
 	open?: boolean;
@@ -60,25 +86,33 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
+beforeEach(() => {
+	vi.mocked(groupsService.list).mockResolvedValue(defaultGroups);
+});
+
 describe("ProjectFormModal modes", () => {
 	it("renders the create mode with an empty form", () => {
 		renderModal();
 
 		expect(screen.getByRole("dialog", { name: "Nuevo proyecto" })).toBeTruthy();
-		expect(screen.getByRole("button", { name: "Crear proyecto" })).toBeTruthy();
+		expect(screen.getByRole("button", { name: "Siguiente" })).toBeTruthy();
 		expect(nameInput().value).toBe("");
 		expect(descriptionInput().value).toBe("");
 	});
 
-	it("renders the edit mode prefilled with the project values", () => {
+	it("renders the edit mode prefilled with the project values", async () => {
+		const user = userEvent.setup();
 		renderModal({ mode: "edit", project: makeProject() });
 
 		expect(
 			screen.getByRole("dialog", { name: "Editar proyecto" }),
 		).toBeTruthy();
-		expect(screen.getByRole("button", { name: "Guardar cambios" })).toBeTruthy();
+		expect(screen.getByRole("button", { name: "Siguiente" })).toBeTruthy();
 		expect(nameInput().value).toBe("Plataforma de pagos");
 		expect(descriptionInput().value).toBe("Integración del checkout");
+
+		await user.click(screen.getByRole("button", { name: "Siguiente" }));
+		expect(screen.getByRole("button", { name: "Guardar cambios" })).toBeTruthy();
 	});
 });
 
@@ -87,7 +121,7 @@ describe("ProjectFormModal validation", () => {
 		renderModal();
 
 		expect(
-			(screen.getByRole("button", { name: "Crear proyecto" }) as HTMLButtonElement)
+			(screen.getByRole("button", { name: "Siguiente" }) as HTMLButtonElement)
 				.disabled,
 		).toBe(true);
 	});
@@ -100,7 +134,7 @@ describe("ProjectFormModal validation", () => {
 
 		expect(screen.getByText("El nombre es obligatorio")).toBeTruthy();
 		expect(
-			(screen.getByRole("button", { name: "Crear proyecto" }) as HTMLButtonElement)
+			(screen.getByRole("button", { name: "Siguiente" }) as HTMLButtonElement)
 				.disabled,
 		).toBe(true);
 	});
@@ -113,7 +147,7 @@ describe("ProjectFormModal validation", () => {
 
 		expect(screen.queryByText("El nombre es obligatorio")).toBeNull();
 		expect(
-			(screen.getByRole("button", { name: "Crear proyecto" }) as HTMLButtonElement)
+			(screen.getByRole("button", { name: "Siguiente" }) as HTMLButtonElement)
 				.disabled,
 		).toBe(false);
 	});
@@ -126,11 +160,13 @@ describe("ProjectFormModal submission", () => {
 
 		await user.type(nameInput(), "Nuevo proyecto");
 		await user.type(descriptionInput(), "Detalles del proyecto");
+		await user.click(screen.getByRole("button", { name: "Siguiente" }));
 		await user.click(screen.getByRole("button", { name: "Crear proyecto" }));
 
 		expect(onSubmit).toHaveBeenCalledWith({
 			nombre: "Nuevo proyecto",
 			descripcion: "Detalles del proyecto",
+			memberIds: [],
 		});
 	});
 
@@ -138,7 +174,7 @@ describe("ProjectFormModal submission", () => {
 		const user = userEvent.setup();
 		const { onSubmit } = renderModal();
 
-		await user.click(screen.getByRole("button", { name: "Crear proyecto" }));
+		await user.click(screen.getByRole("button", { name: "Siguiente" }));
 
 		expect(onSubmit).not.toHaveBeenCalled();
 	});
@@ -167,17 +203,18 @@ describe("ProjectFormModal closing", () => {
 		const user = userEvent.setup();
 		const { onClose } = renderModal();
 
-		await user.click(screen.getByTestId("project-form-overlay"));
+		await user.click(screen.getByTestId("modal-overlay"));
 
 		expect(onClose).toHaveBeenCalledTimes(1);
 	});
 });
 
 describe("ProjectFormModal accessibility", () => {
-	it("moves the focus to the first field on open", async () => {
+	it("moves the focus inside the dialog on open", async () => {
 		renderModal();
 
-		await waitFor(() => expect(document.activeElement).toBe(nameInput()));
+		const firstFocusable = screen.getByRole("button", { name: "Cerrar" });
+		await waitFor(() => expect(document.activeElement).toBe(firstFocusable));
 	});
 
 	it("traps Tab and Shift+Tab inside the modal", async () => {
@@ -185,8 +222,9 @@ describe("ProjectFormModal accessibility", () => {
 		renderModal();
 
 		await user.type(nameInput(), "Proyecto");
-		const first = nameInput();
-		const last = screen.getByRole("button", { name: "Crear proyecto" });
+		const first = screen.getByRole("button", { name: "Cerrar" });
+		const last = screen.getByRole("button", { name: "Siguiente" });
+		first.focus();
 		await waitFor(() => expect(document.activeElement).toBe(first));
 
 		await user.keyboard("{Shift>}{Tab}{/Shift}");
@@ -253,11 +291,13 @@ describe("ProjectFormModal service error and loading", () => {
 		render(<Harness />);
 		await user.type(nameInput(), "Mi proyecto");
 		await user.type(descriptionInput(), "Detalles");
+		await user.click(screen.getByRole("button", { name: "Siguiente" }));
 		await user.click(screen.getByRole("button", { name: "Crear proyecto" }));
 
 		expect(screen.getByRole("alert").textContent).toContain(
 			"No se pudo guardar el proyecto",
 		);
+		await user.click(screen.getByRole("button", { name: "Atrás" }));
 		expect(nameInput().value).toBe("Mi proyecto");
 		expect(descriptionInput().value).toBe("Detalles");
 	});
@@ -285,6 +325,7 @@ describe("ProjectFormModal service error and loading", () => {
 
 		render(<Harness />);
 		await user.type(nameInput(), "Proyecto");
+		await user.click(screen.getByRole("button", { name: "Siguiente" }));
 		await user.click(screen.getByRole("button", { name: "Crear proyecto" }));
 
 		expect(onSubmit).toHaveBeenCalledTimes(1);
@@ -295,5 +336,47 @@ describe("ProjectFormModal service error and loading", () => {
 
 		await user.click(submit);
 		expect(onSubmit).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("ProjectFormModal group selector", () => {
+	it("shows the group selector with the user groups in create mode", async () => {
+		renderModal();
+
+		const select = (await screen.findByTestId(
+			"project-group-select",
+		)) as HTMLSelectElement;
+		const options = Array.from(select.options).map(
+			(option) => option.textContent,
+		);
+		expect(options).toEqual(["Sin grupo", "Grupo Alfa", "Grupo Beta"]);
+	});
+
+	it("hides the group selector in edit mode", async () => {
+		renderModal({ mode: "edit", project: makeProject() });
+
+		// El listado de grupos solo se pide en creación.
+		await waitFor(() => {
+			expect(groupsService.list).not.toHaveBeenCalled();
+		});
+		expect(screen.queryByTestId("project-group-select")).toBeNull();
+	});
+
+	it("submits the selected group id", async () => {
+		const user = userEvent.setup();
+		const { onSubmit } = renderModal();
+
+		const select = await screen.findByTestId("project-group-select");
+		await user.selectOptions(select, "g2");
+		await user.type(nameInput(), "Proyecto agrupado");
+		await user.click(screen.getByRole("button", { name: "Siguiente" }));
+		await user.click(screen.getByRole("button", { name: "Crear proyecto" }));
+
+		expect(onSubmit).toHaveBeenCalledWith({
+			nombre: "Proyecto agrupado",
+			descripcion: "",
+			grupoId: "g2",
+			memberIds: [],
+		});
 	});
 });

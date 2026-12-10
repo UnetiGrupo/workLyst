@@ -18,13 +18,13 @@ export interface ProjectMember {
 }
 
 // Crear Proyecto
-export const crearProyecto = async (proyecto: { name: string; description?: string; owner_id: string }, ownerRoleId: number) => {
+export const crearProyecto = async (proyecto: { name: string; description?: string; owner_id: string; group_id?: string | null }, ownerRoleId: number) => {
     const id = uuidv4();
     const sql = `
-        INSERT INTO projects (id, name, description, owner_id)
-        VALUES ($1, $2, $3, $4)
+        INSERT INTO projects (id, name, description, owner_id, group_id)
+        VALUES ($1, $2, $3, $4, $5)
     `;
-    await ejecutar(sql, [id, proyecto.name, proyecto.description, proyecto.owner_id]);
+    await ejecutar(sql, [id, proyecto.name, proyecto.description, proyecto.owner_id, proyecto.group_id ?? null]);
 
     // Agregar al owner como miembro automáticamente
     await agregarMiembro(id, proyecto.owner_id, ownerRoleId);

@@ -10,6 +10,7 @@ import {
     obtenerMiembrosProyecto
 } from '../models/projectModel';
 import { contarTareasPorProyecto } from '../models/taskModel';
+import { obtenerGrupoPorId, obtenerMiembrosGrupo } from '../models/groupModel';
 import { buscarUsuarioPorId } from '../models/userModel';
 import { buscarRolPorNombre } from '../models/roleModel';
 import { AuthRequest } from '../middleware/authMiddleware';
@@ -37,7 +38,7 @@ const mapearMiembro = (m: any) => ({
 
 export const crear = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const { nombre, descripcion, miembros } = req.body;
+        const { nombre, descripcion, miembros, grupoId } = req.body;
         const userId = req.user?.id;
 
         if (!userId) {
@@ -50,6 +51,23 @@ export const crear = async (req: AuthRequest, res: Response): Promise<void> => {
             return;
         }
 
+        // Vinculación opcional del proyecto a un grupo
+        let groupId: string | null = null;
+        if (grupoId) {
+            const grupo = await obtenerGrupoPorId(grupoId);
+            if (!grupo) {
+                res.status(404).json({ mensaje: 'Grupo no encontrado' });
+                return;
+            }
+            const miembrosGrupo = await obtenerMiembrosGrupo(grupoId);
+            const esMiembro = miembrosGrupo.some((m: any) => m.id === userId);
+            if (!esMiembro) {
+                res.status(403).json({ mensaje: 'No eres miembro de ese grupo' });
+                return;
+            }
+            groupId = grupoId;
+        }
+
         // Obtener ID del rol "owner" dinámicamente
         const rolOwner = await buscarRolPorNombre('owner');
         if (!rolOwner) {
@@ -60,7 +78,8 @@ export const crear = async (req: AuthRequest, res: Response): Promise<void> => {
         const proyecto = await crearProyecto({
             name: nombre,
             description: descripcion,
-            owner_id: userId
+            owner_id: userId,
+            group_id: groupId
         }, rolOwner.id);
 
         // Obtener ID del rol "member" dinámicamente para usar por defecto

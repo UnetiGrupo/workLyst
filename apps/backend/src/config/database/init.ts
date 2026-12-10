@@ -153,6 +153,14 @@ export const inicializarTablas = async () => {
             )
         `);
 
+        // Migración: Añadir group_id opcional a projects
+        // La columna es opcional; si se elimina el grupo, los proyectos quedan sin grupo
+        try {
+            await consulta(`ALTER TABLE projects ADD COLUMN IF NOT EXISTS group_id VARCHAR(36) REFERENCES groups(id) ON DELETE SET NULL`);
+        } catch (e) {
+            console.log('Nota: Migración de columna group_id en proyectos ya realizada o no necesaria.');
+        }
+
         // Tabla de API Keys
         await consulta(`
             CREATE TABLE IF NOT EXISTS api_keys (

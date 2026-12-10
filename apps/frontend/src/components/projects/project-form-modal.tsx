@@ -6,6 +6,8 @@ import { Avatar } from "#/components/common/avatar";
 import { Button } from "#/components/common/button";
 import { Input } from "#/components/common/input";
 import { Modal } from "#/components/common/modal";
+import { groupsService } from "#/lib/groups/groups-api";
+import type { Group } from "#/lib/groups/types";
 import {
 	canSubmitProjectForm,
 	initialProjectFormValues,
@@ -28,7 +30,7 @@ export function ProjectFormModal({
 	open,
 	mode,
 	project,
-	pending: _pending,
+	pending,
 	error,
 	onSubmit,
 	onClose,
@@ -40,6 +42,9 @@ export function ProjectFormModal({
 		initialProjectFormValues(project ?? undefined),
 	);
 	const [nameTouched, setNameTouched] = useState(false);
+
+	// Grupos del usuario para vincular el proyecto (solo en creación).
+	const [groups, setGroups] = useState<Group[]>([]);
 
 	// Estado para miembros
 	const [selectedMembers, setSelectedMembers] = useState<User[]>([]);
@@ -57,6 +62,26 @@ export function ProjectFormModal({
 		setSearchQuery("");
 		setSearchResults([]);
 	}, [open, project]);
+
+	// Grupos del usuario para vincular el proyecto (solo en creación).
+	// Si falla, el selector queda vacío y "Sin grupo" sigue disponible.
+	useEffect(() => {
+		if (!open || mode !== "create") {
+			return;
+		}
+		let cancelled = false;
+		groupsService
+			.list()
+			.then((available) => {
+				if (!cancelled) setGroups(available);
+			})
+			.catch(() => {
+				if (!cancelled) setGroups([]);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [open, mode]);
 
 	// Efecto para buscar usuarios con debounce
 	useEffect(() => {
@@ -109,7 +134,7 @@ export function ProjectFormModal({
 	};
 
 	const handleSubmit = () => {
-		if (!canSubmitProjectForm(values.nombre)) return;
+		if (pending || !canSubmitProjectForm(values.nombre)) return;
 		// Preparar datos con miembros
 		const memberIds = selectedMembers.map((m) => m.id);
 		onSubmit({ ...values, memberIds });
@@ -195,6 +220,42 @@ export function ProjectFormModal({
 							className="w-full resize-none rounded-lg border border-worklyst-border bg-white px-3 py-2.5 text-sm text-worklyst-text placeholder:text-worklyst-text-sub transition-all focus:border-transparent focus:ring-2 focus:ring-primary-500 focus:outline-none md:py-2"
 						/>
 					</div>
+
+					{mode === "create" && (
+						<div className="flex flex-col gap-1.5">
+							<label
+								htmlFor="project-group"
+								className="text-xs font-medium text-worklyst-text"
+							>
+								Grupo
+							</label>
+							<select
+								id="project-group"
+								value={values.grupoId ?? ""}
+								data-testid="project-group-select"
+								onChange={(event) =>
+									setValues((current) => ({
+										...current,
+										grupoId: event.target.value || null,
+									}))
+								}
+								className="w-full rounded-lg border border-worklyst-border bg-white px-3 py-2.5 text-sm text-worklyst-text transition-all focus:border-transparent focus:ring-2 focus:ring-primary-500 focus:outline-none disabled:cursor-not-allowed"
+							>
+								<option value="">Sin grupo</option>
+								{groups.map((group) => (
+									<option key={group.id} value={group.id}>
+										{group.nombre}
+									</option>
+								))}
+							</select>
+							{groups.length === 0 && (
+								<p className="text-[11px] text-worklyst-text-sub">
+									Crea un grupo en la sección Grupos para organizar tus
+									proyectos.
+								</p>
+							)}
+						</div>
+					)}
 
 					{error && (
 						<div
@@ -348,15 +409,24 @@ export function ProjectFormModal({
 					)}
 
 					<div className="flex items-center justify-between">
-						<Button variant="brand" onClick={handlePreviousStep}>
+						<Button
+							variant="brand"
+							onClick={handlePreviousStep}
+							disabled={pending}
+						>
 							Atrás
 						</Button>
 						<Button
 							type="button"
 							onClick={handleSubmit}
-							className="bg-primary-600 hover:bg-primary-700"
+							disabled={pending}
+							className="bg-primary-600 hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-60"
 						>
-							Crear Proyecto
+							{pending
+								? "Guardando..."
+								: mode === "create"
+									? "Crear proyecto"
+									: "Guardar cambios"}
 						</Button>
 					</div>
 				</>
