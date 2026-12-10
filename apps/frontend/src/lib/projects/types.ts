@@ -1,4 +1,5 @@
 /** Tipo compartido del módulo de proyectos (contrato real del backend). */
+import { z } from "zod";
 
 /** Estado del proyecto tal como viaja en el contrato: ya sin traducción. */
 export type ProjectStatus = "active" | "finished";
@@ -10,24 +11,45 @@ export interface ProjectMember {
 	email?: string;
 }
 
-/** Proyecto en formato del contrato REST (el listado añade `rol`). */
-export interface BackendProject {
-	id: string;
-	nombre: string;
-	descripcion: string | null;
-	creadorId: string;
-	estado: ProjectStatus;
-	creadoEn: string;
-	actualizadoEn: string;
+/** Proyecto tal como llega del contrato REST (el listado añade `rol` y `progreso`). */
+export const BackendProjectSchema = z.object({
+	id: z.string(),
+	nombre: z.string(),
+	descripcion: z.string().nullable(),
+	creadorId: z.string(),
+	/** Nombre del creador cuando el listado lo trae (`owner_name`). */
+	creadorNombre: z.string().optional(),
+	estado: z.enum(["active", "finished"]),
+	creadoEn: z.string(),
+	actualizadoEn: z.string(),
 	/** Rol del usuario en el proyecto; solo presente en listados. */
-	rol?: string;
-	/** Total de tareas del proyecto. */
-	totalTareas?: number;
-	/** Total de tareas completadas. */
-	tareasCompletadas?: number;
-	/** Miembros del proyecto (opcional en listados). */
-	miembros?: Array<{ id: string; nombre: string; email?: string; rol?: string; fechaUnion?: string }>;
-}
+	rol: z.string().optional(),
+	/** Total de tareas (forma plana del detalle); los listados usan `progreso`. */
+	totalTareas: z.number().optional(),
+	/** Tareas completadas (forma plana del detalle); los listados usan `progreso`. */
+	tareasCompletadas: z.number().optional(),
+	/** Progreso en vivo del listado (`GET /api/projects`). */
+	progreso: z
+		.object({
+			completadas: z.number(),
+			total: z.number(),
+		})
+		.optional(),
+	/** Miembros del proyecto (opcional según el endpoint). */
+	miembros: z
+		.array(
+			z.object({
+				id: z.string(),
+				nombre: z.string(),
+				email: z.string().optional(),
+				rol: z.string().optional(),
+				fechaUnion: z.string().optional(),
+			}),
+		)
+		.optional(),
+});
+
+export type BackendProject = z.infer<typeof BackendProjectSchema>;
 
 /** Miembro del detalle del proyecto (`GET /api/projects/:id`). */
 export interface BackendMember {
@@ -66,6 +88,8 @@ export interface ProjectFormValues {
 	nombre: string;
 	descripcion: string;
 	memberIds?: string[];
+	/** Grupo al que vincular el proyecto (solo en creación). */
+	grupoId?: string | null;
 }
 
 /** Entrada del servicio para crear un proyecto. */
@@ -73,6 +97,8 @@ export interface CreateProjectInput {
 	nombre: string;
 	descripcion: string;
 	memberIds?: string[];
+	/** Grupo al que vincular el proyecto (solo en creación). */
+	grupoId?: string;
 }
 
 /** Entrada del servicio para editar un proyecto. */

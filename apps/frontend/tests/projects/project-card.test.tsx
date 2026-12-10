@@ -10,6 +10,7 @@ import {
 } from "@tanstack/react-router";
 
 import { ProjectCard } from "#/components/projects/project-card";
+import { formatRelativeDate } from "#/lib/projects/format-date";
 import type { Project, ProjectStatus } from "#/lib/projects/types";
 
 function makeProject(overrides: Partial<Project> = {}): Project {
@@ -75,10 +76,10 @@ describe("ProjectCard content", () => {
 		expect(screen.getByText("Activo")).toBeTruthy();
 		expect(screen.getByText("Plataforma de pagos")).toBeTruthy();
 		expect(screen.getByText("Integración del checkout")).toBeTruthy();
-		expect(screen.getByTestId("project-owner").textContent).toBe(
-			"Ada Lovelace",
+		expect(screen.getByTitle("Ada Lovelace").textContent).toBe("AL");
+		expect(screen.getByTestId("project-date").textContent).toBe(
+			formatRelativeDate("2026-01-01"),
 		);
-		expect(screen.getByText("Creado el 2026-01-01")).toBeTruthy();
 	});
 
 	it("omits the description block when the description is null", async () => {

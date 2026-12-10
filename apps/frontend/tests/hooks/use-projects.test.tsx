@@ -231,12 +231,14 @@ describe("useProjects mutations", () => {
 			await result.current.submitForm({
 				nombre: "Nuevo",
 				descripcion: "",
+				grupoId: "g1",
 			});
 		});
 
 		expect(service.create).toHaveBeenCalledWith({
 			nombre: "Nuevo",
 			descripcion: "",
+			grupoId: "g1",
 		});
 		expect(result.current.projects.map((project) => project.id)).toEqual([
 			"a",
@@ -400,5 +402,85 @@ describe("useProjects form errors and pending states", () => {
 		});
 
 		expect(result.current.confirmPending).toBe(false);
+	});
+});
+
+describe("useProjects refresh", () => {
+	it("refresh updates the projects without flashing the loading state", async () => {
+		const service = makeService([alfa]);
+		const { result } = renderHook(() => useProjects(service));
+		await waitFor(() => expect(result.current.listStatus).toBe("ready"));
+
+		const pending = deferred<Project[]>();
+		service.list.mockReturnValue(pending.promise);
+
+		await act(async () => {
+			void result.current.refresh();
+		});
+		// Mientras el refetch está en vuelo la vista sigue lista, sin skeleton.
+		expect(result.current.listStatus).toBe("ready");
+		expect(result.current.projects).toEqual([alfa]);
+
+		await act(async () => {
+			pending.resolve([alfa, beta]);
+		});
+		expect(result.current.listStatus).toBe("ready");
+		expect(result.current.projects).toEqual([alfa, beta]);
+		expect(service.list).toHaveBeenCalledTimes(2);
+	});
+
+	it("refresh keeps the current data when it fails", async () => {
+		const service = makeService([alfa]);
+		const { result } = renderHook(() => useProjects(service));
+		await waitFor(() => expect(result.current.listStatus).toBe("ready"));
+
+		service.list.mockRejectedValue(
+			new ProjectsError(
+				"network",
+				"No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.",
+				0,
+			),
+		);
+		await act(async () => {
+			await result.current.refresh();
+		});
+
+		expect(result.current.listStatus).toBe("ready");
+		expect(result.current.projects).toEqual([alfa]);
+		expect(result.current.listError).toBeNull();
+	});
+
+	it("the latest refresh wins", async () => {
+		const service = makeService([alfa]);
+		const { result } = renderHook(() => useProjects(service));
+		await waitFor(() => expect(result.current.listStatus).toBe("ready"));
+
+		const first = deferred<Project[]>();
+		const second = deferred<Project[]>();
+		service.list
+			.mockReturnValueOnce(first.promise)
+			.mockReturnValueOnce(second.promise);
+
+		let firstRefresh: Promise<void> | undefined;
+		let secondRefresh: Promise<void> | undefined;
+		await act(async () => {
+			firstRefresh = result.current.refresh();
+		});
+		await act(async () => {
+			secondRefresh = result.current.refresh();
+		});
+
+		await act(async () => {
+			second.resolve([beta, gamma]);
+			await secondRefresh;
+		});
+		expect(result.current.projects).toEqual([beta, gamma]);
+
+		// El primer refetch llega tarde: no debe pisar los datos del último.
+		await act(async () => {
+			first.resolve([alfa]);
+			await firstRefresh;
+		});
+		expect(result.current.projects).toEqual([beta, gamma]);
 	});
 });

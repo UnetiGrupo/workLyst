@@ -1,10 +1,12 @@
-import { createFileRoute, Navigate, Outlet, useMatches } from "@tanstack/react-router";
 import {
-	AlertTriangle,
-	FolderOpen,
-	SearchX,
-} from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+	createFileRoute,
+	Navigate,
+	Outlet,
+	useMatches,
+} from "@tanstack/react-router";
+import { AlertTriangle, FolderOpen, SearchX } from "lucide-react";
+import { motion } from "motion/react";
+import { useEffect, useMemo, useRef } from "react";
 
 import { Button } from "#/components/common/button";
 import { Pill } from "#/components/common/pill";
@@ -13,6 +15,7 @@ import { ConfirmDialog } from "#/components/projects/confirm-dialog";
 import { ProjectCard } from "#/components/projects/project-card";
 import { ProjectFormModal } from "#/components/projects/project-form-modal";
 import { ProjectList } from "#/components/projects/project-list";
+import { usePersistedTab } from "#/hooks/use-persisted-tab";
 import { useProjects } from "#/hooks/use-projects";
 import type { Project } from "#/lib/projects/types";
 import { useAuthStore } from "#/stores/auth-store";
@@ -20,6 +23,8 @@ import { useAuthStore } from "#/stores/auth-store";
 export const Route = createFileRoute("/projects")({ component: ProjectsView });
 
 const GRID_SKELETON_KEYS = ["a", "b", "c", "d", "e", "f"];
+const PROJECT_VIEW_MODES = ["grid", "list"] as const;
+const PROJECTS_VIEW_STORAGE_KEY = "worklyst.projects.viewMode";
 
 /** Bloque gris de placeholder dentro de una tarjeta esqueleto. */
 function SkeletonLine({ className }: { className: string }) {
@@ -131,11 +136,12 @@ function ListError({
 export function ProjectsView() {
 	const isGuest = useAuthStore((state) => state.status === "guest");
 	const matches = useMatches();
-	
+
 	const {
 		listStatus,
 		listError,
 		load,
+		refresh,
 		projects,
 		visibleProjects,
 		isEmpty,
@@ -180,8 +186,12 @@ export function ProjectsView() {
 		return counts;
 	}, [projects]);
 
-	// Modo de vista (grid/lista)
-	const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+	// Modo de vista (grid/lista) persistido en localStorage
+	const [viewMode, setViewMode] = usePersistedTab(
+		PROJECTS_VIEW_STORAGE_KEY,
+		"grid",
+		PROJECT_VIEW_MODES,
+	);
 
 	const gridRef = useRef<HTMLDivElement>(null);
 	const focusOriginRef = useRef<{
@@ -236,10 +246,22 @@ export function ProjectsView() {
 	};
 
 	// Detectar si hay una ruta hija activa (como /projects/$projectId)
-	const hasChildRoute = matches.some(match => 
-		match.routeId !== '/projects' && 
-		match.routeId.startsWith('/projects/')
+	const hasChildRoute = matches.some(
+		(match) =>
+			match.routeId !== "/projects" && match.routeId.startsWith("/projects/"),
 	);
+
+	// Al volver de una subruta (detalle de proyecto) el layout no se desmontó y el
+	// hook conserva los datos de la visita anterior: refresco silencioso para que
+	// las cards reflejen los cambios hechos dentro del proyecto.
+	const wasChildRouteRef = useRef(false);
+	useEffect(() => {
+		const wasChild = wasChildRouteRef.current;
+		wasChildRouteRef.current = hasChildRoute;
+		if (wasChild && !hasChildRoute) {
+			void refresh();
+		}
+	}, [hasChildRoute, refresh]);
 
 	if (isGuest) {
 		return <Navigate to="/auth/signin" />;
@@ -271,7 +293,10 @@ export function ProjectsView() {
 						placeholder="Buscar proyectos..."
 						className="h-10 w-96"
 					/>
-					<Button onClick={handleOpenCreate} className="h-10 bg-primary-600 hover:bg-primary-700">
+					<Button
+						onClick={handleOpenCreate}
+						className="h-10 bg-primary-600 hover:bg-primary-700"
+					>
 						Nuevo proyecto
 					</Button>
 				</div>
@@ -290,16 +315,58 @@ export function ProjectsView() {
 									label={pill.label}
 									active={isActive}
 									onClick={() => setStatus(pill.value)}
-									layoutId={pill.value}
+									layoutId="project-status"
 								>
 									{isActive && <span> · {count}</span>}
 								</Pill>
 							);
 						})}
 					</div>
-					<div className="flex items-center gap-2">
-						<Pill label="Cuadrícula" active={viewMode === "grid"} onClick={() => setViewMode("grid")} layoutId="view-mode" />
-						<Pill label="Lista" active={viewMode === "list"} onClick={() => setViewMode("list")} layoutId="view-mode" />
+					<div
+						role="tablist"
+						aria-label="Vista de proyectos"
+						className="flex items-center gap-1 border-b border-worklyst-border"
+					>
+						<button
+							type="button"
+							role="tab"
+							aria-selected={viewMode === "grid"}
+							onClick={() => setViewMode("grid")}
+							className={`relative px-3 py-2 text-xs transition-colors ${
+								viewMode === "grid"
+									? "font-semibold text-primary-600"
+									: "font-medium text-worklyst-text-sub hover:text-worklyst-text"
+							}`}
+						>
+							Cuadrícula
+							{viewMode === "grid" && (
+								<motion.span
+									layoutId="projects-view-tab"
+									transition={{ type: "spring", stiffness: 500, damping: 35 }}
+									className="absolute right-0 bottom-0 left-0 h-0.5 bg-primary-500"
+								/>
+							)}
+						</button>
+						<button
+							type="button"
+							role="tab"
+							aria-selected={viewMode === "list"}
+							onClick={() => setViewMode("list")}
+							className={`relative px-3 py-2 text-xs transition-colors ${
+								viewMode === "list"
+									? "font-semibold text-primary-600"
+									: "font-medium text-worklyst-text-sub hover:text-worklyst-text"
+							}`}
+						>
+							Lista
+							{viewMode === "list" && (
+								<motion.span
+									layoutId="projects-view-tab"
+									transition={{ type: "spring", stiffness: 500, damping: 35 }}
+									className="absolute right-0 bottom-0 left-0 h-0.5 bg-primary-500"
+								/>
+							)}
+						</button>
 					</div>
 				</div>
 			</section>
@@ -324,24 +391,28 @@ export function ProjectsView() {
 					<EmptyResults onClear={clearFilters} />
 				)}
 
-				{listStatus === "ready" && !isEmpty && !hasNoResults && viewMode === "grid" && (
-					<div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3">
-						{visibleProjects.map((project, index) => (
-							<ProjectCard
-								key={project.id}
-								project={project}
-								index={index}
-								onEdit={handleOpenEdit}
-								onFinish={handleOpenFinish}
-								onDelete={handleOpenDelete}
-							/>
-						))}
-					</div>
-				)}
+				{listStatus === "ready" &&
+					!isEmpty &&
+					!hasNoResults &&
+					viewMode === "grid" && (
+						<div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3">
+							{visibleProjects.map((project, index) => (
+								<ProjectCard
+									key={project.id}
+									project={project}
+									index={index}
+									onEdit={handleOpenEdit}
+									onFinish={handleOpenFinish}
+									onDelete={handleOpenDelete}
+								/>
+							))}
+						</div>
+					)}
 
-				{listStatus === "ready" && !isEmpty && !hasNoResults && viewMode === "list" && (
-					<ProjectList projects={visibleProjects} />
-				)}
+				{listStatus === "ready" &&
+					!isEmpty &&
+					!hasNoResults &&
+					viewMode === "list" && <ProjectList projects={visibleProjects} />}
 			</div>
 
 			<ProjectFormModal

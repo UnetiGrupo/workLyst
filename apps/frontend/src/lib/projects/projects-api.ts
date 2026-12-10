@@ -1,13 +1,15 @@
 /** Contrato del servicio de proyectos y adaptador axios. */
+import { z } from "zod";
 import { api } from "#/lib/api";
-import { getUserById } from "#/lib/user-api";
 import {
 	type BackendProject,
+	BackendProjectSchema,
 	type CreateProjectInput,
 	type EditProjectInput,
 	type Project,
 	ProjectsError,
 } from "#/lib/projects/types";
+import { getUserById } from "#/lib/user-api";
 
 /** Tipo re-exportado para consumidores del contrato. */
 export type { BackendProject } from "#/lib/projects/types";
@@ -19,6 +21,27 @@ export interface ProjectsService {
 	update(id: string, values: EditProjectInput): Promise<void>;
 	finish(id: string): Promise<void>;
 	remove(id: string): Promise<void>;
+}
+
+/** Normaliza el progreso: el listado lo anida en `progreso`; la forma plana del
+ * detalle queda como fallback. Sin ninguna de las dos, `undefined`. */
+function toUiProgress(project: BackendProject): Project["progreso"] {
+	if (project.progreso) {
+		return {
+			completadas: project.progreso.completadas,
+			total: project.progreso.total,
+		};
+	}
+	if (
+		project.totalTareas !== undefined &&
+		project.tareasCompletadas !== undefined
+	) {
+		return {
+			completadas: project.tareasCompletadas,
+			total: project.totalTareas,
+		};
+	}
+	return undefined;
 }
 
 /** Traduce el contrato al modelo de UI. */
@@ -33,9 +56,7 @@ export function toUiProject(project: BackendProject): Project {
 		creadoEn: project.creadoEn,
 		actualizadoEn: project.actualizadoEn,
 		miembros: project.miembros,
-		progreso: project.totalTareas !== undefined && project.tareasCompletadas !== undefined
-			? { completadas: project.tareasCompletadas, total: project.totalTareas }
-			: undefined,
+		progreso: toUiProgress(project),
 	};
 }
 
@@ -117,8 +138,9 @@ export const projectsApi: ProjectsService = {
 	async list(): Promise<Project[]> {
 		try {
 			// El backend devuelve el array directo, sin envoltura.
-			const response = await api.get<BackendProject[]>("/api/projects");
-			const projects = response.data.map(toUiProject);
+			const response = await api.get<unknown>("/api/projects");
+			const parsed = z.array(BackendProjectSchema).parse(response.data);
+			const projects = parsed.map(toUiProject);
 
 			// Buscar nombres de creadores que falten
 			const projectsWithNames = await Promise.all(
@@ -144,13 +166,14 @@ export const projectsApi: ProjectsService = {
 		try {
 			const response = await api.post<{
 				mensaje: string;
-				proyecto: BackendProject;
+				proyecto: unknown;
 			}>("/api/projects", {
 				nombre: input.nombre,
 				descripcion: input.descripcion,
 				miembros: input.memberIds,
+				grupoId: input.grupoId,
 			});
-			return toUiProject(response.data.proyecto);
+			return toUiProject(BackendProjectSchema.parse(response.data.proyecto));
 		} catch (error) {
 			throw toProjectsError(error);
 		}

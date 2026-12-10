@@ -158,6 +158,7 @@ function gridContainer(): HTMLElement {
 
 beforeEach(() => {
 	// Seed en memoria por test: cada método del servicio opera sobre `records`.
+	globalThis.localStorage?.clear();
 	records = seedRecords();
 
 	vi.spyOn(projectsService, "list").mockImplementation(async () => {
@@ -253,24 +254,25 @@ describe("ProjectsView search and filters", () => {
 		expect(screen.getAllByRole("article")).toHaveLength(1);
 	});
 
-	it("applies the status refinement live and shows the counter badge", async () => {
+	it("applies the status filter pills live and shows the counts", async () => {
 		const user = userEvent.setup();
 		renderProjectsView();
 		await waitForGrid();
 
-		expect(screen.queryByTestId("filters-badge")).toBeNull();
+		expect(
+			screen.getByRole("button", { name: /^Todos/ }).textContent,
+		).toContain("6");
 
-		await user.click(screen.getByRole("button", { name: "Filtros" }));
-		const dialog = screen.getByRole("dialog", { name: "Filtros" });
-
-		await user.click(within(dialog).getByRole("radio", { name: "Finalizado" }));
-
-		expect(screen.getByTestId("filters-badge").textContent).toBe("1");
+		await user.click(screen.getByRole("button", { name: /^Completados/ }));
+		expect(
+			screen.getByRole("button", { name: /^Completados/ }).textContent,
+		).toContain("2");
 		expect(screen.getAllByRole("article")).toHaveLength(2);
 
-		await user.click(within(dialog).getByRole("radio", { name: "Activo" }));
-
-		expect(screen.getByTestId("filters-badge").textContent).toBe("1");
+		await user.click(screen.getByRole("button", { name: /^Activos/ }));
+		expect(
+			screen.getByRole("button", { name: /^Activos/ }).textContent,
+		).toContain("4");
 		expect(screen.getAllByRole("article")).toHaveLength(4);
 	});
 
@@ -279,9 +281,7 @@ describe("ProjectsView search and filters", () => {
 		renderProjectsView();
 		await waitForGrid();
 
-		await user.click(screen.getByRole("button", { name: "Filtros" }));
-		const dialog = screen.getByRole("dialog", { name: "Filtros" });
-		await user.click(within(dialog).getByRole("radio", { name: "Finalizado" }));
+		await user.click(screen.getByRole("button", { name: /^Completados/ }));
 		await user.type(
 			screen.getByPlaceholderText("Buscar proyectos..."),
 			"Dashboard",
@@ -290,12 +290,41 @@ describe("ProjectsView search and filters", () => {
 		expect(screen.getAllByRole("article")).toHaveLength(1);
 		expect(screen.getByText("Dashboard de analítica")).toBeTruthy();
 
+		await user.type(screen.getByPlaceholderText("Buscar proyectos..."), "zzz");
 		await user.click(
-			within(dialog).getByRole("button", { name: "Limpiar filtros" }),
+			within(screen.getByTestId("empty-results")).getByRole("button", {
+				name: "Limpiar filtros",
+			}),
 		);
 
-		expect(screen.queryByTestId("filters-badge")).toBeNull();
 		expect(screen.getAllByRole("article")).toHaveLength(6);
+	});
+
+	it("renders both Cuadrícula and Lista view tabs on first render and persists selection", async () => {
+		const user = userEvent.setup();
+		renderProjectsView();
+		await waitForGrid();
+
+		const gridTab = screen.getByRole("tab", { name: "Cuadrícula" });
+		const listTab = screen.getByRole("tab", { name: "Lista" });
+		expect(gridTab).toBeTruthy();
+		expect(listTab).toBeTruthy();
+		expect(gridTab.getAttribute("aria-selected")).toBe("true");
+		expect(listTab.getAttribute("aria-selected")).toBe("false");
+
+		await user.click(listTab);
+		expect(listTab.getAttribute("aria-selected")).toBe("true");
+		expect(gridTab.getAttribute("aria-selected")).toBe("false");
+		expect(globalThis.localStorage.getItem("worklyst.projects.viewMode")).toBe(
+			"list",
+		);
+
+		cleanup();
+		renderProjectsView();
+		await waitForGrid();
+		expect(
+			screen.getByRole("tab", { name: "Lista" }).getAttribute("aria-selected"),
+		).toBe("true");
 	});
 });
 
@@ -355,6 +384,9 @@ describe("ProjectsView mutations", () => {
 		const dialog = screen.getByRole("dialog", { name: "Nuevo proyecto" });
 		await user.type(within(dialog).getByLabelText("Nombre"), "Proyecto nuevo");
 		await user.click(
+			within(dialog).getByRole("button", { name: "Siguiente" }),
+		);
+		await user.click(
 			within(dialog).getByRole("button", { name: "Crear proyecto" }),
 		);
 
@@ -377,6 +409,9 @@ describe("ProjectsView mutations", () => {
 		const name = within(dialog).getByLabelText("Nombre");
 		await user.clear(name);
 		await user.type(name, "Portal renovado");
+		await user.click(
+			within(dialog).getByRole("button", { name: "Siguiente" }),
+		);
 		await user.click(
 			within(dialog).getByRole("button", { name: "Guardar cambios" }),
 		);
@@ -406,6 +441,9 @@ describe("ProjectsView mutations", () => {
 		const name = within(dialog).getByLabelText("Nombre");
 		await user.clear(name);
 		await user.type(name, "Portal renovado");
+		await user.click(
+			within(dialog).getByRole("button", { name: "Siguiente" }),
+		);
 		await user.click(
 			within(dialog).getByRole("button", { name: "Guardar cambios" }),
 		);

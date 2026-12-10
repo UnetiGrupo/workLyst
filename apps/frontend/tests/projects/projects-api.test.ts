@@ -62,18 +62,84 @@ describe("toUiProject", () => {
 		const ui = toUiProject(backendProject({ rol: "member" }));
 		expect(ui).not.toHaveProperty("rol");
 	});
+
+	it("maps the nested progreso from the list endpoint", () => {
+		const ui = toUiProject(
+			backendProject({ progreso: { completadas: 3, total: 7 } }),
+		);
+
+		expect(ui.progreso).toEqual({ completadas: 3, total: 7 });
+	});
+
+	it("prefers the nested progreso over the flat totals", () => {
+		const ui = toUiProject(
+			backendProject({
+				progreso: { completadas: 3, total: 7 },
+				totalTareas: 9,
+				tareasCompletadas: 4,
+			}),
+		);
+
+		expect(ui.progreso).toEqual({ completadas: 3, total: 7 });
+	});
+
+	it("returns undefined progreso when neither shape is present", () => {
+		const ui = toUiProject(
+			backendProject({
+				totalTareas: undefined,
+				tareasCompletadas: undefined,
+			}),
+		);
+
+		expect(ui.progreso).toBeUndefined();
+	});
 });
 
 describe("projectsApi.list", () => {
 	it("GETs /api/projects and maps the direct array (no envelope)", async () => {
-		const get = vi
-			.spyOn(api, "get")
-			.mockResolvedValue({ data: [backendProject()] });
+		const get = vi.spyOn(api, "get").mockImplementation(async (url: string) => {
+			if (url === "/api/projects") {
+				return { data: [backendProject()] };
+			}
+			if (url === "/api/users/user-123") {
+				return { data: { id: "user-123", nombre: "Ada Lovelace", email: "ada@example.com" } };
+			}
+			throw new Error(`Unexpected GET ${url}`);
+		});
 
 		const projects = await projectsApi.list();
 
 		expect(get).toHaveBeenCalledWith("/api/projects");
-		expect(projects).toEqual([toUiProject(backendProject())]);
+		expect(projects).toEqual([
+			{
+				...toUiProject(backendProject()),
+				creadorNombre: "Ada Lovelace",
+			},
+		]);
+	});
+
+	it("list() keeps the nested progreso of the contract", async () => {
+		vi.spyOn(api, "get").mockImplementation(async (url: string) => {
+			if (url === "/api/projects") {
+				return {
+					data: [
+						backendProject({
+							progreso: { completadas: 1, total: 4 },
+							totalTareas: undefined,
+							tareasCompletadas: undefined,
+						}),
+					],
+				};
+			}
+			if (url === "/api/users/user-123") {
+				return { data: { id: "user-123", nombre: "Ada Lovelace", email: "ada@example.com" } };
+			}
+			throw new Error(`Unexpected GET ${url}`);
+		});
+
+		const projects = await projectsApi.list();
+
+		expect(projects[0]?.progreso).toEqual({ completadas: 1, total: 4 });
 	});
 
 	it("translates a 403 without leaking the backend detail", async () => {

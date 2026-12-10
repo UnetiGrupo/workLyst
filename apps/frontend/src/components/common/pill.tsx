@@ -8,20 +8,35 @@ interface PillProps {
 	children?: React.ReactNode;
 }
 
-export function Pill({ label, active = false, onClick, layoutId, children }: PillProps) {
+export function Pill({
+	label,
+	active = false,
+	onClick,
+	layoutId,
+	children,
+}: PillProps) {
 	return (
-		<motion.button
+		<button
 			type="button"
 			onClick={onClick}
-			layoutId={layoutId}
-			className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+			aria-pressed={active}
+			className={`relative rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
 				active
-					? "bg-worklyst-text text-white"
+					? "text-white"
 					: "bg-worklyst-surface text-worklyst-text hover:bg-worklyst-text/70 hover:text-worklyst-surface"
 			}`}
 		>
-			{label}
-			{children}
-		</motion.button>
+			{active && (
+				<motion.span
+					layoutId={layoutId}
+					transition={{ type: "spring", stiffness: 500, damping: 35 }}
+					className="absolute inset-0 rounded-full bg-worklyst-text"
+				/>
+			)}
+			<span className="relative z-10">
+				{label}
+				{children}
+			</span>
+		</button>
 	);
 }

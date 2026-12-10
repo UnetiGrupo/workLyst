@@ -31,6 +31,8 @@ export interface UseProjectsResult {
 	listStatus: ProjectListStatus;
 	listError: string | null;
 	load: () => Promise<void>;
+	/** Refetch silencioso: actualiza `projects` sin pasar por el estado de carga. */
+	refresh: () => Promise<void>;
 
 	projects: Project[];
 	visibleProjects: Project[];
@@ -113,6 +115,23 @@ export function useProjects(
 		}
 	}, [service]);
 
+	// Refresco silencioso para cuando la vista vuelve de una subruta: el listado
+	// sigue visible con sus datos actuales y los valores se intercambian al llegar
+	// la respuesta. Si falla, se conservan los datos vigentes (sin estado de error).
+	const refresh = useCallback(async () => {
+		const requestId = requestIdRef.current + 1;
+		requestIdRef.current = requestId;
+		try {
+			const data = await service.list();
+			if (requestId !== requestIdRef.current) {
+				return;
+			}
+			setProjects(data);
+		} catch {
+			// Silencioso a propósito: el usuario conserva la vista actual.
+		}
+	}, [service]);
+
 	useEffect(() => {
 		if (loadedRef.current) {
 			return;
@@ -192,6 +211,7 @@ export function useProjects(
 					const created = await service.create({
 						nombre: values.nombre,
 						descripcion: values.descripcion,
+						grupoId: values.grupoId ?? undefined,
 					});
 					setProjects((current) => [...current, created]);
 				}
@@ -245,6 +265,7 @@ export function useProjects(
 		listStatus,
 		listError,
 		load,
+		refresh,
 		projects,
 		visibleProjects,
 		isEmpty,
