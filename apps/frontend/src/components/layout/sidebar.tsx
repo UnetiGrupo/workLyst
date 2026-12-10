@@ -8,8 +8,10 @@ import {
 	Users,
 } from "lucide-react";
 import { motion } from "motion/react";
-import { type ComponentType, type SVGProps, useState } from "react";
+import { type ComponentType, Fragment, type SVGProps, useState } from "react";
 import { displayInitials, displayName } from "#/lib/auth/user-display";
+import { matchProjectDetail } from "#/lib/navigation/path";
+import { useActiveProjectStore } from "#/stores/active-project-store";
 import { useAuthStore } from "#/stores/auth-store";
 
 interface NavItem {
@@ -34,11 +36,19 @@ export function Sidebar() {
 	const user = useAuthStore((state) => state.user);
 	const [isLoggingOut, setIsLoggingOut] = useState(false);
 
+	// Indicador jerárquico: dentro de un detalle de proyecto el padre
+	// "Mis Proyectos" queda en modo suave y la fila hija lleva el pill.
+	const projectDetailId = matchProjectDetail(location.pathname);
+	const activeProject = useActiveProjectStore((state) => state.activeProject);
+
 	const name = displayName(user);
 	const initials = displayInitials(name);
 
 	const isActive = (href: string) => {
 		if (href === "/") return location.pathname === "/";
+		// El listado de proyectos solo está activo en la ruta exacta;
+		// en el detalle el estado activo lo lleva la fila hija.
+		if (href === "/projects") return location.pathname === "/projects";
 		return location.pathname.startsWith(href);
 	};
 
@@ -73,42 +83,93 @@ export function Sidebar() {
 			<nav className="flex-1 flex flex-col gap-0.5 px-3 py-2">
 				{NAV_ITEMS.map((item) => {
 					const active = isActive(item.href);
+					// Modo padre activo: "Mis Proyectos" mientras se visita un detalle.
+					const parentActive =
+						item.id === "projects" && projectDetailId !== null;
 					return (
-						<Link
-							key={item.id}
-							to={item.href}
-							className={`
+						<Fragment key={item.id}>
+							<Link
+								to={item.href}
+								activeOptions={
+									item.id === "projects" ? { exact: true } : undefined
+								}
+								aria-current={active ? "page" : undefined}
+								data-testid={
+									parentActive ? "sidebar-projects-parent" : undefined
+								}
+								data-parent-active={parentActive ? "true" : undefined}
+								className={`
                 group relative flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium
                 transition-all duration-200 ease-out overflow-hidden
                 ${
-									active
-										? "text-white"
-										: "text-worklyst-text-sub hover:bg-worklyst-tiza-bg hover:text-worklyst-text"
+									parentActive
+										? "bg-primary-50 text-primary-700 hover:bg-primary-100"
+										: active
+											? "text-white"
+											: "text-worklyst-text-sub hover:bg-worklyst-tiza-bg hover:text-worklyst-text"
 								}
               `}
-						>
-							{active && (
-								<motion.span
-									layoutId="nav-active"
-									className="absolute inset-0 bg-primary-500 rounded-lg shadow-md shadow-primary-500/20"
-									transition={{
-										type: "spring",
-										stiffness: 380,
-										damping: 30,
-									}}
-								/>
+							>
+								{active && !parentActive && (
+									<motion.span
+										layoutId="nav-active"
+										className="absolute inset-0 bg-primary-500 rounded-lg shadow-md shadow-primary-500/20"
+										transition={{
+											type: "spring",
+											stiffness: 380,
+											damping: 30,
+										}}
+									/>
+								)}
+								<span className="relative z-10 flex items-center justify-center size-4.5">
+									<item.icon
+										className={`size-4.5 transition-colors duration-200 ${
+											parentActive
+												? "text-primary-600"
+												: active
+													? "text-white"
+													: "text-worklyst-text-sub group-hover:text-worklyst-text"
+										}`}
+									/>
+								</span>
+								<span className="relative z-10">{item.label}</span>
+							</Link>
+							{item.id === "projects" && projectDetailId !== null && (
+								<Link
+									to="/projects/$projectId"
+									params={{ projectId: projectDetailId }}
+									aria-current="page"
+									title={activeProject?.nombre ?? "Proyecto actual"}
+									data-testid="sidebar-project-child"
+									className="group relative flex items-center gap-2 ml-6 mr-1 rounded-lg px-3 py-2 text-sm font-medium overflow-hidden text-white transition-colors"
+								>
+									{/* El pill compartido viaja del padre a la fila hija. */}
+									<motion.span
+										layoutId="nav-active"
+										className="absolute inset-0 bg-primary-500 rounded-lg shadow-md shadow-primary-500/20"
+										transition={{
+											type: "spring",
+											stiffness: 380,
+											damping: 30,
+										}}
+									/>
+									<span
+										aria-hidden="true"
+										className="relative z-10 size-1.5 shrink-0 rounded-full bg-white/90"
+									/>
+									{activeProject && activeProject.id === projectDetailId ? (
+										<span className="relative z-10 truncate">
+											{activeProject.nombre}
+										</span>
+									) : (
+										<span
+											aria-hidden="true"
+											className="relative z-10 h-3 w-24 animate-pulse rounded-full bg-white/25"
+										/>
+									)}
+								</Link>
 							)}
-							<span className="relative z-10 flex items-center justify-center size-4.5">
-								<item.icon
-									className={`size-4.5 transition-colors duration-200 ${
-										active
-											? "text-white"
-											: "text-worklyst-text-sub group-hover:text-worklyst-text"
-									}`}
-								/>
-							</span>
-							<span className="relative z-10">{item.label}</span>
-						</Link>
+						</Fragment>
 					);
 				})}
 			</nav>
