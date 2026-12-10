@@ -55,9 +55,7 @@ function RouteComponent() {
 	return (
 		<main className="min-h-screen pb-4 px-4 pt-6 flex flex-col gap-6 font-display">
 			<header className="flex items-center gap-3">
-				<h1 className="text-2xl font-bold text-worklyst-text">
-					Ajustes
-				</h1>
+				<h1 className="text-2xl font-bold text-worklyst-text">Ajustes</h1>
 			</header>
 
 			<section className="bg-worklyst-surface rounded-2xl p-6 flex flex-col items-center border border-worklyst-border shadow-sm">

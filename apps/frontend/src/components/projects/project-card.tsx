@@ -95,7 +95,8 @@ export function ProjectCard({
 		? calculateProgress(progress.completadas, progress.total)
 		: 0;
 
-	const miembrosList = project.miembros?.map((m) => m.nombre).filter(Boolean) ?? [];
+	const miembrosList =
+		project.miembros?.map((m) => m.nombre).filter(Boolean) ?? [];
 	const memberNames =
 		miembrosList.length > 0
 			? miembrosList

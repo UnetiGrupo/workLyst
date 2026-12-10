@@ -7,9 +7,9 @@ import {
 } from "@tanstack/react-router";
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 import { useEffect, useRef, useState } from "react";
+import { AgentChatButton } from "#/components/agent/agent-chat-button";
 import { BottomNav } from "#/components/layout/bottom-nav";
 import { Sidebar } from "#/components/layout/sidebar";
-import { AgentChatButton } from "#/components/agent/agent-chat-button";
 import { useAuthStore } from "#/stores/auth-store";
 import appCss from "../styles.css?url";
 
