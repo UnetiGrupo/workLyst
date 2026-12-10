@@ -1,8 +1,23 @@
 import { Request, Response } from 'express';
-import { crearTarea, obtenerTareasPorProyecto, actualizarTarea, eliminarTarea, obtenerTareaPorId } from '../models/taskModel';
+import { crearTarea, obtenerTareasPorProyecto, actualizarTarea, eliminarTarea, obtenerTareaPorId, Task } from '../models/taskModel';
 import { resolverStatusId } from '../models/taskStatusModel';
 import { obtenerMiembrosProyecto } from '../models/projectModel';
 import { AuthRequest } from '../middleware/authMiddleware';
+
+// Serializa una tarea al contrato en español esperado por el frontend
+const formatTaskResponse = (t: Task) => ({
+    id: t.id,
+    proyecto_id: t.project_id,
+    titulo: t.title,
+    descripcion: t.description ?? null,
+    estado: t.status_name ?? 'Pendiente',
+    id_estado: t.status_id,
+    color_estado: t.status_color ?? null,
+    asignado_a: t.assigned_to ?? null,
+    asignado_a_nombre: t.assigned_to_name ?? null,
+    fecha_limite: t.due_date ?? null,
+    creado_en: t.created_at
+});
 
 // Helper para verificar membresía
 const verificarMembresia = async (projectId: string, userId: string): Promise<boolean> => {
@@ -51,17 +66,7 @@ export const crear = async (req: AuthRequest, res: Response): Promise<void> => {
 
         res.status(201).json({
             mensaje: 'Tarea creada exitosamente',
-            tarea: {
-                id: nuevaTarea.id,
-                proyecto_id: nuevaTarea.project_id,
-                titulo: nuevaTarea.title,
-                descripcion: nuevaTarea.description,
-                estado: 'Pendiente', // Default
-                id_estado: nuevaTarea.status_id,
-                asignado_a: nuevaTarea.assigned_to,
-                fecha_limite: nuevaTarea.due_date,
-                creado_en: nuevaTarea.created_at
-            }
+            tarea: formatTaskResponse(nuevaTarea)
         });
     } catch (error) {
         console.error(error);
@@ -80,19 +85,7 @@ export const listarPorProyecto = async (req: AuthRequest, res: Response): Promis
         }
 
         const tareas = await obtenerTareasPorProyecto(projectId);
-        const tareasEspanol = tareas.map((t: any) => ({
-            id: t.id,
-            proyecto_id: t.project_id,
-            titulo: t.title,
-            descripcion: t.description,
-            estado: t.status_name,
-            id_estado: t.status_id,
-            color_estado: t.status_color,
-            asignado_a: t.assigned_to,
-            asignado_a_nombre: t.assigned_to_name,
-            fecha_limite: t.due_date,
-            creado_en: t.created_at
-        }));
+        const tareasEspanol = tareas.map(formatTaskResponse);
 
         res.json(tareasEspanol);
     } catch (error: any) {
@@ -118,17 +111,7 @@ export const obtenerDetalle = async (req: AuthRequest, res: Response): Promise<v
             return;
         }
 
-        res.json({
-            id: tarea.id,
-            proyecto_id: tarea.project_id,
-            titulo: tarea.title,
-            descripcion: tarea.description,
-            estado: tarea.status_name,
-            id_estado: tarea.status_id,
-            asignado_a: tarea.assigned_to,
-            fecha_limite: tarea.due_date,
-            creado_en: tarea.created_at
-        });
+        res.json(formatTaskResponse(tarea));
     } catch (error) {
         res.status(500).json({ mensaje: 'Error al obtener tarea' });
     }
@@ -182,17 +165,7 @@ export const actualizar = async (req: AuthRequest, res: Response): Promise<void>
 
         res.json({
             mensaje: 'Tarea actualizada',
-            tarea: {
-                id: tareaActualizada.id,
-                proyecto_id: tareaActualizada.project_id,
-                titulo: tareaActualizada.title,
-                descripcion: tareaActualizada.description,
-                estado: tareaActualizada.status_name,
-                id_estado: tareaActualizada.status_id,
-                asignado_a: tareaActualizada.assigned_to,
-                fecha_limite: tareaActualizada.due_date,
-                creado_en: tareaActualizada.created_at
-            }
+            tarea: formatTaskResponse(tareaActualizada)
         });
     } catch (error) {
         res.status(500).json({ mensaje: 'Error al actualizar tarea' });
@@ -259,17 +232,7 @@ export const asignar = async (req: AuthRequest, res: Response): Promise<void> =>
 
         res.json({
             mensaje: 'Tarea asignada exitosamente',
-            tarea: {
-                id: tareaActualizada.id,
-                proyecto_id: tareaActualizada.project_id,
-                titulo: tareaActualizada.title,
-                descripcion: tareaActualizada.description,
-                estado: tareaActualizada.status_name,
-                id_estado: tareaActualizada.status_id,
-                asignado_a: tareaActualizada.assigned_to,
-                fecha_limite: tareaActualizada.due_date,
-                creado_en: tareaActualizada.created_at
-            }
+            tarea: formatTaskResponse(tareaActualizada)
         });
     } catch (error) {
         res.status(500).json({ mensaje: 'Error al asignar tarea' });

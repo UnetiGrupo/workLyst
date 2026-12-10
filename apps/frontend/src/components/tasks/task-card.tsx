@@ -266,7 +266,7 @@ export function TaskCard({ task, canDrag, onMoveTask }: TaskCardProps) {
 			data-testid="task-card"
 			data-task-id={task.id}
 			data-status={task.statusKey}
-			className={`group relative rounded-lg border border-worklyst-border bg-worklyst-surface p-3 shadow-sm transition-[transform,box-shadow,opacity] duration-200 ease-[var(--ease-out)] hover:-translate-y-0.5 hover:shadow-md ${
+			className={`group relative rounded-lg border border-worklyst-border/80 bg-worklyst-tiza/70 p-3 transition-[transform,background-color,border-color,box-shadow,opacity] duration-200 ease-[var(--ease-out)] hover:-translate-y-0.5 hover:border-worklyst-border hover:bg-worklyst-surface hover:shadow-sm ${
 				canDrag ? "cursor-grab active:cursor-grabbing" : ""
 			} ${isDragging ? "opacity-40" : ""} ${task.isOptimistic ? "opacity-50" : ""}`}
 		>

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
 	buildKanbanColumns,
+	computeTaskProgress,
 	mapBackendProjectDetail,
 	mapBackendTask,
 	mapStatusKey,
@@ -238,5 +239,75 @@ describe("buildKanbanColumns", () => {
 		const columns = buildKanbanColumns(tasks);
 		const pendingIds = columns[0]?.tasks.map((task) => task.id);
 		expect(pendingIds).toEqual(["newest", "mid", "old"]);
+	});
+});
+
+describe("computeTaskProgress", () => {
+	it("returns zeros for an empty board", () => {
+		expect(computeTaskProgress([])).toEqual({
+			completed: 0,
+			total: 0,
+			percent: 0,
+		});
+	});
+
+	it("counts only completed tasks as completed", () => {
+		const tasks = [
+			mapBackendTask(makeBackendTask({ id: "a", estado: "Completada" })),
+			mapBackendTask(makeBackendTask({ id: "b", estado: "Completada" })),
+			mapBackendTask(makeBackendTask({ id: "c", estado: "Pendiente" })),
+			mapBackendTask(makeBackendTask({ id: "d", estado: "En Progreso" })),
+			mapBackendTask(makeBackendTask({ id: "e", estado: "Vencida" })),
+		];
+
+		expect(computeTaskProgress(tasks)).toEqual({
+			completed: 2,
+			total: 5,
+			percent: 40,
+		});
+	});
+
+	it("rounds the percent to the nearest integer", () => {
+		const oneOfThree = [
+			mapBackendTask(makeBackendTask({ id: "a", estado: "Completada" })),
+			mapBackendTask(makeBackendTask({ id: "b", estado: "Pendiente" })),
+			mapBackendTask(makeBackendTask({ id: "c", estado: "Pendiente" })),
+		];
+		expect(computeTaskProgress(oneOfThree).percent).toBe(33);
+
+		const twoOfThree = [
+			mapBackendTask(makeBackendTask({ id: "a", estado: "Completada" })),
+			mapBackendTask(makeBackendTask({ id: "b", estado: "Completada" })),
+			mapBackendTask(makeBackendTask({ id: "c", estado: "Pendiente" })),
+		];
+		expect(computeTaskProgress(twoOfThree).percent).toBe(67);
+	});
+
+	it("reflects optimistic tasks immediately", () => {
+		// Esto refleja el update optimista del hook useProjectBoard: crear
+		// añade la tarea al array vivo y mover cambia statusKey al vuelo,
+		// con rollback solo si el backend falla.
+		const board = [
+			mapBackendTask(makeBackendTask({ id: "a", estado: "Pendiente" })),
+			mapBackendTask(makeBackendTask({ id: "b", estado: "Pendiente" })),
+		];
+		expect(computeTaskProgress(board)).toEqual({
+			completed: 0,
+			total: 2,
+			percent: 0,
+		});
+
+		// La tarea "a" se mueve a "Completada" (nuevo objeto con el estado
+		// actualizado) y se añade una tarea nueva optimista.
+		const movedBoard = [
+			mapBackendTask(makeBackendTask({ id: "a", estado: "Completada" })),
+			mapBackendTask(makeBackendTask({ id: "b", estado: "Pendiente" })),
+			mapBackendTask(makeBackendTask({ id: "c", estado: "Pendiente" })),
+		];
+		expect(computeTaskProgress(movedBoard)).toEqual({
+			completed: 1,
+			total: 3,
+			percent: 33,
+		});
 	});
 });

@@ -5,6 +5,7 @@ export interface Task {
     id: string;
     project_id: string;
     assigned_to?: string;
+    assigned_to_name?: string;
     title: string;
     description?: string;
     estado?: string;
@@ -49,7 +50,12 @@ export const crearTarea = async (tarea: { project_id: string; assigned_to?: stri
         VALUES ($1, $2, $3, $4, $5, $6, $7)
     `;
     await ejecutar(sql, [id, tarea.project_id, tarea.assigned_to || null, tarea.title, tarea.description || null, tarea.due_date || null, defaultStatusId]);
-    return { id, ...tarea, status_id: defaultStatusId, created_at: new Date().toISOString() };
+    const created = await obtenerTareaPorId(id);
+    if (created) {
+        return created;
+    }
+    const now = new Date().toISOString();
+    return { id, ...tarea, status_id: defaultStatusId, status_name: 'Pendiente', created_at: now, updated_at: now };
 };
 
 export const obtenerTareasPorProyecto = async (projectId: string): Promise<any[]> => {
@@ -91,8 +97,9 @@ export const obtenerTareasPorProyecto = async (projectId: string): Promise<any[]
 
 export const obtenerTareaPorId = async (id: string): Promise<Task | undefined> => {
     const sql = `
-        SELECT t.*, s.name as status_name, s.color as status_color, s.key as status_key
+        SELECT t.*, u.name as assigned_to_name, s.name as status_name, s.color as status_color, s.key as status_key
         FROM tasks t
+        LEFT JOIN users u ON t.assigned_to = u.id
         LEFT JOIN task_statuses s ON t.status_id = s.id
         WHERE t.id = $1
     `;

@@ -305,6 +305,49 @@ describe("useProjectBoard createTask", () => {
 		expect(result.current.toast?.message).toBe("No se pudo crear la tarea");
 	});
 
+	it("resolves assignedToName from project members when creating an assigned task", async () => {
+		const service = makeService();
+		service.getProjectDetail.mockResolvedValue(
+			makeProjectDetail({
+				miembros: [
+					{
+						id: "u1",
+						nombre: "Ada Lovelace",
+						email: "ada@example.com",
+						rol: "admin",
+						fechaUnion: "2026-06-01",
+					},
+				],
+			}),
+		);
+		const created = deferred<Task>();
+		service.createTask.mockReturnValue(created.promise);
+
+		const { result } = renderHook(() => useProjectBoard("p1", service));
+		await waitFor(() => expect(result.current.boardStatus).toBe("ready"));
+
+		let creation: Promise<void> | undefined;
+		await act(async () => {
+			creation = result.current.createTask("pending", "Con asignado", undefined, "u1");
+		});
+
+		expect(result.current.tasks[0].assignedToName).toBe("Ada Lovelace");
+
+		await act(async () => {
+			created.resolve(
+				makeTask({
+					id: "real",
+					title: "Con asignado",
+					assignedTo: "u1",
+					assignedToName: null,
+				}),
+			);
+			await creation;
+		});
+
+		expect(result.current.tasks[0].assignedToName).toBe("Ada Lovelace");
+	});
+
 	it("dismisses the toast manually", async () => {
 		const service = makeService();
 		service.createTask.mockRejectedValue(
@@ -474,5 +517,38 @@ describe("useProjectBoard moveTask", () => {
 			message: "No se pudo mover la tarea",
 			type: "error",
 		});
+	});
+
+	it("preserves assignedToName and statusColor when updateTaskStatus omits them", async () => {
+		const service = makeService();
+		service.listTasks.mockResolvedValue([
+			makeTask({
+				id: "t1",
+				assignedTo: "u1",
+				assignedToName: "Ada Lovelace",
+				statusColor: "#94A3B8",
+			}),
+		]);
+		service.updateTaskStatus.mockResolvedValue(
+			makeTask({
+				id: "t1",
+				statusLabel: "En Progreso",
+				statusKey: "in_progress",
+				statusColor: null,
+				assignedTo: "u1",
+				assignedToName: null,
+			}),
+		);
+
+		const { result } = renderHook(() => useProjectBoard("p1", service));
+		await waitFor(() => expect(result.current.boardStatus).toBe("ready"));
+
+		await act(async () => {
+			await result.current.moveTask("t1", "pending", "in_progress");
+		});
+
+		expect(result.current.tasks[0].statusKey).toBe("in_progress");
+		expect(result.current.tasks[0].assignedToName).toBe("Ada Lovelace");
+		expect(result.current.tasks[0].statusColor).toBe("#94A3B8");
 	});
 });

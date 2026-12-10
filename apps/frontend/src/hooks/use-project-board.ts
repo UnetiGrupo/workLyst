@@ -61,6 +61,20 @@ const TOAST_DURATION_MS = 3000;
 const CREATE_ERROR_MESSAGE = "No se pudo crear la tarea";
 const MOVE_ERROR_MESSAGE = "No se pudo mover la tarea";
 
+function resolveAssigneeName(
+	assignedTo: string | null,
+	currentName: string | null,
+	members: ProjectDetail["miembros"] | undefined,
+): string | null {
+	if (!assignedTo) {
+		return null;
+	}
+	if (currentName) {
+		return currentName;
+	}
+	return members?.find((member) => member.id === assignedTo)?.nombre ?? null;
+}
+
 export function useProjectBoard(
 	projectId: string,
 	service: TasksService = tasksService,
@@ -83,6 +97,8 @@ export function useProjectBoard(
 	// Referencia más reciente de las tareas (para los movimientos optimistas).
 	const tasksRef = useRef<Task[]>([]);
 	tasksRef.current = tasks;
+	const projectRef = useRef<ProjectDetail | null>(null);
+	projectRef.current = project;
 
 	const reload = useCallback(async () => {
 		const requestId = requestIdRef.current + 1;
@@ -171,6 +187,7 @@ export function useProjectBoard(
 			// Optimista: la tarjeta aparece al instante en la columna destino.
 			const tempId = `temp-${Date.now()}-${tempIdRef.current++}`;
 			const statusLabel = STATUS_KEY_TO_LABEL[columnKey];
+			const normalizedAssignee = assignedTo || null;
 			const tempTask: Task = {
 				id: tempId,
 				projectId,
@@ -179,8 +196,12 @@ export function useProjectBoard(
 				statusLabel,
 				statusKey: columnKey,
 				statusColor: null,
-				assignedTo: assignedTo || null,
-				assignedToName: null,
+				assignedTo: normalizedAssignee,
+				assignedToName: resolveAssigneeName(
+					normalizedAssignee,
+					null,
+					projectRef.current?.miembros,
+				),
 				dueDate: null,
 				createdAt: new Date().toISOString(),
 				isOptimistic: true,
@@ -202,7 +223,17 @@ export function useProjectBoard(
 				}
 
 				// Confirmación: la tarjeta temporal se sustituye por la real.
-				setTasks((prev) => prev.map((t) => (t.id === tempId ? task : t)));
+				const confirmedTask: Task = {
+					...task,
+					assignedToName: resolveAssigneeName(
+						task.assignedTo,
+						task.assignedToName,
+						projectRef.current?.miembros,
+					),
+				};
+				setTasks((prev) =>
+					prev.map((t) => (t.id === tempId ? confirmedTask : t)),
+				);
 			} catch (error) {
 				// Rollback: la tarjeta optimista desaparece y se avisa con un toast.
 				setTasks((prev) => prev.filter((t) => t.id !== tempId));
@@ -247,7 +278,24 @@ export function useProjectBoard(
 			try {
 				const updated = await service.updateTaskStatus(taskId, toStatus);
 				setTasks((prev) =>
-					prev.map((task) => (task.id === taskId ? updated : task)),
+					prev.map((task) => {
+						if (task.id !== taskId) {
+							return task;
+						}
+						const preservedName =
+							updated.assignedTo === task.assignedTo
+								? task.assignedToName
+								: null;
+						return {
+							...updated,
+							assignedToName: resolveAssigneeName(
+								updated.assignedTo,
+								updated.assignedToName ?? preservedName,
+								projectRef.current?.miembros,
+							),
+							statusColor: updated.statusColor ?? task.statusColor,
+						};
+					}),
 				);
 			} catch {
 				// Rollback a la columna de origen y toast de error.

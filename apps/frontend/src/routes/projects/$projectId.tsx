@@ -1,19 +1,29 @@
 // Vista del tablero Kanban de un proyecto: solo renderiza el estado del hook.
 import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { ArrowLeft, ClipboardList } from "lucide-react";
-import { useState } from "react";
+import { motion } from "motion/react";
+import { useEffect, useState } from "react";
 
 import { AvatarGroup } from "#/components/common/avatar";
 import { Button } from "#/components/common/button";
 import { KanbanColumn } from "#/components/tasks/kanban-column";
 import { TaskFormModal } from "#/components/tasks/task-form-modal";
+import { TaskList } from "#/components/tasks/task-list";
+import { usePersistedTab } from "#/hooks/use-persisted-tab";
 import { useProjectBoard } from "#/hooks/use-project-board";
-import type { ProjectDetail } from "#/lib/tasks/types";
+import { computeTaskProgress } from "#/lib/tasks/mappers";
+import type { ProjectDetail, Task } from "#/lib/tasks/types";
+import { useActiveProjectStore } from "#/stores/active-project-store";
 import { useAuthStore } from "#/stores/auth-store";
 
 export const Route = createFileRoute("/projects/$projectId")({
 	component: ProjectBoardView,
 });
+
+/** Vista activa del proyecto dentro de la pestaña. */
+const PROJECT_VIEWS = ["board", "list"] as const;
+type ProjectView = (typeof PROJECT_VIEWS)[number];
+const TASKS_VIEW_STORAGE_KEY = "worklyst.tasks.viewMode";
 
 /** Bloque gris de placeholder dentro de un esqueleto. */
 function SkeletonLine({ className }: { className: string }) {
@@ -41,23 +51,23 @@ function BoardHeaderSkeleton() {
 
 /** Grid de columnas en estado de carga: misma silueta que el tablero real. */
 function BoardSkeleton() {
-	const skeletonKeys = ["a", "b", "c"];
+	const skeletonKeys = ["a", "b", "c", "d"];
 	return (
-		<div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+		<div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-4">
 			{skeletonKeys.map((key) => (
 				<div
 					key={key}
-					className="flex flex-col gap-3 rounded-lg bg-worklyst-tiza-bg p-3"
+					className="flex flex-col gap-2.5 rounded-xl border border-worklyst-border bg-worklyst-surface p-2.5 shadow-xs"
 				>
 					<SkeletonLine className="h-4 w-24" />
-					<div className="rounded-lg border border-worklyst-border bg-worklyst-surface p-3">
+					<div className="rounded-lg border border-worklyst-border/80 bg-worklyst-tiza/70 p-3">
 						<SkeletonLine className="h-3.5 w-3/4" />
 						<div className="mt-3 flex items-center gap-2">
 							<SkeletonLine className="size-6 rounded-full" />
 							<SkeletonLine className="h-3 w-20" />
 						</div>
 					</div>
-					<div className="rounded-lg border border-worklyst-border bg-worklyst-surface p-3">
+					<div className="rounded-lg border border-worklyst-border/80 bg-worklyst-tiza/70 p-3">
 						<SkeletonLine className="h-3.5 w-2/3" />
 						<div className="mt-3 flex items-center gap-2">
 							<SkeletonLine className="size-6 rounded-full" />
@@ -115,14 +125,18 @@ function ProjectDescription({ text }: { text: string }) {
 /** Encabezado con la información del proyecto y su progreso. */
 function BoardHeader({
 	project,
+	tasks,
 	onNewTask,
+	activeView,
+	onChangeView,
 }: {
 	project: ProjectDetail;
+	tasks: Task[];
 	onNewTask: () => void;
+	activeView: ProjectView;
+	onChangeView: (view: ProjectView) => void;
 }) {
-	const completed = project.tareasCompletadas;
-	const total = project.totalTareas;
-	const percent = total > 0 ? Math.round((completed / total) * 100) : 0;
+	const { completed, total, percent } = computeTaskProgress(tasks);
 
 	const statusLabel = project.estado === "active" ? "Activo" : "Finalizado";
 	const statusBadgeClass =
@@ -212,31 +226,48 @@ function BoardHeader({
 
 			<div
 				role="tablist"
+				aria-label="Vista de tareas"
 				className="flex items-center gap-1 border-b border-worklyst-border"
 			>
 				<button
 					type="button"
 					role="tab"
-					aria-selected="true"
-					className="border-b-2 border-primary-500 px-3 py-2 text-xs font-semibold text-primary-600"
+					aria-selected={activeView === "board"}
+					onClick={() => onChangeView("board")}
+					className={`relative px-3 py-2 text-xs transition-colors ${
+						activeView === "board"
+							? "font-semibold text-primary-600"
+							: "font-medium text-worklyst-text-sub hover:text-worklyst-text"
+					}`}
 				>
 					Tablero
+					{activeView === "board" && (
+						<motion.span
+							layoutId="tasks-view-tab"
+							transition={{ type: "spring", stiffness: 500, damping: 35 }}
+							className="absolute right-0 bottom-0 left-0 h-0.5 bg-primary-500"
+						/>
+					)}
 				</button>
 				<button
 					type="button"
 					role="tab"
-					aria-selected="false"
-					className="border-b-2 border-transparent px-3 py-2 text-xs font-medium text-worklyst-text-sub hover:text-worklyst-text"
+					aria-selected={activeView === "list"}
+					onClick={() => onChangeView("list")}
+					className={`relative px-3 py-2 text-xs transition-colors ${
+						activeView === "list"
+							? "font-semibold text-primary-600"
+							: "font-medium text-worklyst-text-sub hover:text-worklyst-text"
+					}`}
 				>
 					Lista
-				</button>
-				<button
-					type="button"
-					role="tab"
-					aria-selected="false"
-					className="border-b-2 border-transparent px-3 py-2 text-xs font-medium text-worklyst-text-sub hover:text-worklyst-text"
-				>
-					Resumen
+					{activeView === "list" && (
+						<motion.span
+							layoutId="tasks-view-tab"
+							transition={{ type: "spring", stiffness: 500, damping: 35 }}
+							className="absolute right-0 bottom-0 left-0 h-0.5 bg-primary-500"
+						/>
+					)}
 				</button>
 			</div>
 		</header>
@@ -285,6 +316,26 @@ function ProjectBoardView() {
 
 	const [taskModalOpen, setTaskModalOpen] = useState(false);
 	const [taskFormError, setTaskFormError] = useState<string | null>(null);
+	const [activeView, setActiveView] = usePersistedTab<ProjectView>(
+		TASKS_VIEW_STORAGE_KEY,
+		"board",
+		PROJECT_VIEWS,
+	);
+
+	// La sidebar muestra el nombre del proyecto abierto mientras dure la visita.
+	const setActiveProject = useActiveProjectStore(
+		(state) => state.setActiveProject,
+	);
+
+	useEffect(() => {
+		if (!project) return;
+		setActiveProject({ id: project.id, nombre: project.nombre });
+	}, [project, setActiveProject]);
+
+	// Al salir del detalle se limpia el indicador jerárquico de la sidebar.
+	useEffect(() => {
+		return () => setActiveProject(null);
+	}, [setActiveProject]);
 
 	// El modal de creación nace con la tarea en la columna "Pendiente";
 	// si el backend falla el hook muestra el toast tras hacer rollback
@@ -327,10 +378,20 @@ function ProjectBoardView() {
 
 			{boardStatus === "ready" && project && (
 				<>
-					<BoardHeader project={project} onNewTask={openTaskModal} />
+					<BoardHeader
+						project={project}
+						tasks={tasks}
+						onNewTask={openTaskModal}
+						activeView={activeView}
+						onChangeView={setActiveView}
+					/>
 
 					{tasks.length === 0 ? (
 						<BoardEmptyState onNewTask={openTaskModal} />
+					) : activeView === "list" ? (
+						<div className="mt-6" data-testid="project-list-view">
+							<TaskList columns={columns} />
+						</div>
 					) : (
 						<div
 							data-testid="kanban-board"

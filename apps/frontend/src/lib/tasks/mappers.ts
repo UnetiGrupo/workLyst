@@ -128,3 +128,25 @@ export function buildKanbanColumns(tasks: Task[]): KanbanColumn[] {
 
 	return columns;
 }
+
+/** Progreso del tablero derivado de las tareas actuales (incluye las optimistas). */
+export interface TaskBoardProgress {
+	completed: number;
+	total: number;
+	percent: number;
+}
+
+/**
+ * Calcula el progreso en vivo del tablero: total = tareas actuales y
+ * completadas = las que están en la columna "Completada". Se deriva del
+ * array vivo del hook para que crear/mover tareas se refleje al instante
+ * (y revierta solo si el backend falla).
+ */
+export function computeTaskProgress(tasks: Task[]): TaskBoardProgress {
+	const total = tasks.length;
+	const completed = tasks.filter(
+		(task) => task.statusKey === "completed",
+	).length;
+	const percent = total > 0 ? Math.round((completed / total) * 100) : 0;
+	return { completed, total, percent };
+}

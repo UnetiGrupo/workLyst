@@ -73,16 +73,23 @@ export function KanbanColumn({ column, onMoveTask }: KanbanColumnProps) {
 			onDragOver={handleDragOver}
 			onDragLeave={handleDragLeave}
 			onDrop={handleDrop}
-			className="flex min-h-40 flex-col gap-3 rounded-lg bg-worklyst-border/70 p-3 transition-[background-color,box-shadow] duration-150 data-[drag-over=true]:bg-primary-50 data-[drag-over=true]:ring-2 data-[drag-over=true]:ring-inset data-[drag-over=true]:ring-primary-400/40"
+			className="flex min-h-40 flex-col gap-2.5 rounded-xl border border-worklyst-border bg-worklyst-surface p-2.5 shadow-xs transition-[background-color,border-color,box-shadow] duration-150 data-[drag-over=true]:border-primary-300 data-[drag-over=true]:bg-primary-50/70 data-[drag-over=true]:ring-2 data-[drag-over=true]:ring-inset data-[drag-over=true]:ring-primary-400/40"
 		>
 			{/* Header de la columna */}
-			<header className="flex items-center gap-2">
-				<h2 className="flex items-center gap-2 text-xs font-semibold tracking-wide text-worklyst-text">
-					{column.label}
-				</h2>
+			<header className="flex items-center justify-between gap-2 border-b border-worklyst-border/60 px-1 pb-2">
+				<div className="flex min-w-0 items-center gap-2">
+					<span
+						aria-hidden="true"
+						className="size-2 shrink-0 rounded-full"
+						style={{ backgroundColor: column.color }}
+					/>
+					<h2 className="truncate text-xs font-semibold text-worklyst-text">
+						{column.label}
+					</h2>
+				</div>
 				<span
 					data-testid="column-count"
-					className="flex size-5 items-center justify-center rounded-full bg-white text-[10px] font-bold text-worklyst-text-sub"
+					className="flex h-5 min-w-5 items-center justify-center rounded-full bg-worklyst-tiza-bg px-1.5 text-[11px] font-semibold text-worklyst-text-sub tabular-nums"
 				>
 					{column.tasks.length}
 				</span>
