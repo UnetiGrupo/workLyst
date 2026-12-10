@@ -1,13 +1,16 @@
-// Modal único de crear/editar: formulario del proyecto con foco y trap propios.
+// Modal único de crear/editar en dos pasos: detalles y gestión de miembros.
+// Paso 2: elegir un grupo (opcional) para cargar sus miembros y agregar
+// personas extra por búsqueda. Los miembros se acumulan.
 import { Plus } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Avatar } from "#/components/common/avatar";
 import { Button } from "#/components/common/button";
 import { Input } from "#/components/common/input";
 import { Modal } from "#/components/common/modal";
+import { Select } from "#/components/common/select";
 import { groupsService } from "#/lib/groups/groups-api";
-import type { Group } from "#/lib/groups/types";
+import { type Group, GroupsError } from "#/lib/groups/types";
 import {
 	canSubmitProjectForm,
 	initialProjectFormValues,
@@ -15,6 +18,10 @@ import {
 import type { Project, ProjectFormValues } from "#/lib/projects/types";
 import { searchUsers, type User } from "#/lib/user-api";
 import { useAuthStore } from "#/stores/auth-store";
+
+/** Respaldo cuando la carga de miembros falla sin error normalizado. */
+const GROUP_MEMBERS_FALLBACK_ERROR =
+	"No pudimos cargar los miembros del grupo. Inténtalo de nuevo.";
 
 interface ProjectFormModalProps {
 	open: boolean;
@@ -43,14 +50,23 @@ export function ProjectFormModal({
 	);
 	const [nameTouched, setNameTouched] = useState(false);
 
-	// Grupos del usuario para vincular el proyecto (solo en creación).
+	// Paso 2: grupo elegido y miembros resultantes.
 	const [groups, setGroups] = useState<Group[]>([]);
-
-	// Estado para miembros
+	const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
 	const [selectedMembers, setSelectedMembers] = useState<User[]>([]);
+	const [isGroupMembersLoading, setIsGroupMembersLoading] = useState(false);
+	const [groupMembersError, setGroupMembersError] = useState<string | null>(
+		null,
+	);
+
+	// Búsqueda manual de personas.
 	const [searchQuery, setSearchQuery] = useState("");
 	const [searchResults, setSearchResults] = useState<User[]>([]);
 	const [isSearching, setIsSearching] = useState(false);
+
+	// `groupLoadRef` invalida cargas de miembros en vuelo (cambio de grupo o
+	// cierre del modal).
+	const groupLoadRef = useRef(0);
 
 	// Efecto para resetear estados al abrir/cerrar el modal
 	useEffect(() => {
@@ -58,13 +74,17 @@ export function ProjectFormModal({
 		setValues(initialProjectFormValues(project ?? undefined));
 		setNameTouched(false);
 		setCurrentStep(1);
+		groupLoadRef.current++;
+		setSelectedGroupId(null);
 		setSelectedMembers([]);
+		setIsGroupMembersLoading(false);
+		setGroupMembersError(null);
 		setSearchQuery("");
 		setSearchResults([]);
 	}, [open, project]);
 
-	// Grupos del usuario para vincular el proyecto (solo en creación).
-	// Si falla, el selector queda vacío y "Sin grupo" sigue disponible.
+	// Grupos del usuario para el paso 2 (solo en creación). Si falla o no hay
+	// grupos, el selector queda deshabilitado con "Sin grupo".
 	useEffect(() => {
 		if (!open || mode !== "create") {
 			return;
@@ -73,15 +93,47 @@ export function ProjectFormModal({
 		groupsService
 			.list()
 			.then((available) => {
-				if (!cancelled) setGroups(available);
+				if (cancelled) return;
+				setGroups(available);
 			})
 			.catch(() => {
-				if (!cancelled) setGroups([]);
+				if (cancelled) return;
+				setGroups([]);
 			});
 		return () => {
 			cancelled = true;
 		};
 	}, [open, mode]);
+
+	// Carga los miembros del grupo elegido y reemplaza la lista actual. El
+	// usuario actual no entra en `memberIds`: siempre es el propietario.
+	const loadGroupMembers = useCallback(
+		(groupId: string) => {
+			const requestId = ++groupLoadRef.current;
+			setIsGroupMembersLoading(true);
+			setGroupMembersError(null);
+			groupsService
+				.getDetail(groupId)
+				.then((detail) => {
+					if (groupLoadRef.current !== requestId) return;
+					setSelectedMembers(
+						detail.miembros.filter((member) => member.id !== currentUser?.id),
+					);
+					setIsGroupMembersLoading(false);
+				})
+				.catch((loadError: unknown) => {
+					if (groupLoadRef.current !== requestId) return;
+					setGroupMembersError(
+						loadError instanceof GroupsError
+							? loadError.message
+							: GROUP_MEMBERS_FALLBACK_ERROR,
+					);
+					setSelectedMembers([]);
+					setIsGroupMembersLoading(false);
+				});
+		},
+		[currentUser?.id],
+	);
 
 	// Efecto para buscar usuarios con debounce
 	useEffect(() => {
@@ -101,8 +153,8 @@ export function ProjectFormModal({
 						!selectedMembers.some((member) => member.id === user.id),
 				);
 				setSearchResults(filtered);
-			} catch (error) {
-				console.error("Error searching users:", error);
+			} catch (searchError) {
+				console.error("Error searching users:", searchError);
 				setSearchResults([]);
 			} finally {
 				setIsSearching(false);
@@ -123,6 +175,12 @@ export function ProjectFormModal({
 		setSelectedMembers((prev) => prev.filter((member) => member.id !== userId));
 	};
 
+	// Elección de grupo: vincula el proyecto y carga sus miembros.
+	const handleGroupChange = (groupId: string) => {
+		setSelectedGroupId(groupId);
+		loadGroupMembers(groupId);
+	};
+
 	// Manejadores de navegación
 	const handleNextStep = () => {
 		if (nameTouched && !canSubmitProjectForm(values.nombre)) return;
@@ -134,15 +192,25 @@ export function ProjectFormModal({
 	};
 
 	const handleSubmit = () => {
-		if (pending || !canSubmitProjectForm(values.nombre)) return;
-		// Preparar datos con miembros
-		const memberIds = selectedMembers.map((m) => m.id);
-		onSubmit({ ...values, memberIds });
+		if (
+			pending ||
+			isGroupMembersLoading ||
+			!canSubmitProjectForm(values.nombre)
+		) {
+			return;
+		}
+		// Miembros finales: grupo (menos los quitados) + extras agregados.
+		const memberIds = selectedMembers.map((member) => member.id);
+		// El grupo solo se vincula en creación.
+		const grupoId =
+			mode === "create" && selectedGroupId ? selectedGroupId : undefined;
+		onSubmit({ ...values, memberIds, grupoId });
 	};
 
 	const title = mode === "create" ? "Nuevo proyecto" : "Editar proyecto";
 	const subtitle = `Paso ${currentStep} de 2 · ${currentStep === 1 ? "Detalles" : "Miembros"}`;
 	const progressWidth = currentStep === 1 ? "50%" : "100%";
+	const hasGroups = groups.length > 0;
 
 	return (
 		<Modal open={open} title={title} subtitle={subtitle} onClose={onClose}>
@@ -221,42 +289,6 @@ export function ProjectFormModal({
 						/>
 					</div>
 
-					{mode === "create" && (
-						<div className="flex flex-col gap-1.5">
-							<label
-								htmlFor="project-group"
-								className="text-xs font-medium text-worklyst-text"
-							>
-								Grupo
-							</label>
-							<select
-								id="project-group"
-								value={values.grupoId ?? ""}
-								data-testid="project-group-select"
-								onChange={(event) =>
-									setValues((current) => ({
-										...current,
-										grupoId: event.target.value || null,
-									}))
-								}
-								className="w-full rounded-lg border border-worklyst-border bg-white px-3 py-2.5 text-sm text-worklyst-text transition-all focus:border-transparent focus:ring-2 focus:ring-primary-500 focus:outline-none disabled:cursor-not-allowed"
-							>
-								<option value="">Sin grupo</option>
-								{groups.map((group) => (
-									<option key={group.id} value={group.id}>
-										{group.nombre}
-									</option>
-								))}
-							</select>
-							{groups.length === 0 && (
-								<p className="text-[11px] text-worklyst-text-sub">
-									Crea un grupo en la sección Grupos para organizar tus
-									proyectos.
-								</p>
-							)}
-						</div>
-					)}
-
 					{error && (
 						<div
 							role="alert"
@@ -286,7 +318,30 @@ export function ProjectFormModal({
 				</>
 			) : (
 				<>
-					{/* Búsqueda de usuarios */}
+					{/* Grupo (solo en creación): carga sus miembros al elegirlo */}
+					{mode === "create" && (
+						<div className="flex flex-col gap-1.5">
+							<Select
+								label="Grupo"
+								value={selectedGroupId}
+								options={groups.map((group) => ({
+									value: group.id,
+									label: group.nombre,
+								}))}
+								onChange={handleGroupChange}
+								placeholder={hasGroups ? "Selecciona un grupo" : "Sin grupo"}
+								disabled={!hasGroups}
+							/>
+							{!hasGroups && (
+								<p className="text-[11px] text-worklyst-text-sub">
+									Crea un grupo en la sección Grupos para cargar miembros
+									automáticamente.
+								</p>
+							)}
+						</div>
+					)}
+
+					{/* Búsqueda de personas (siempre disponible) */}
 					<div className="flex flex-col gap-1.5">
 						<label
 							htmlFor="user-search"
@@ -369,32 +424,59 @@ export function ProjectFormModal({
 								</div>
 							)}
 
-							{/* Miembros seleccionados */}
-							{selectedMembers.map((member) => (
-								<div key={member.id} className="flex items-center gap-3">
-									<Avatar name={member.nombre} size="sm" />
-									<div className="flex-1 min-w-0">
-										<p className="text-sm font-medium text-worklyst-text truncate">
-											{member.nombre}
-										</p>
-										<p className="text-xs text-worklyst-text-sub truncate">
-											{member.email}
-										</p>
-									</div>
-									<button
-										type="button"
-										onClick={() => handleRemoveMember(member.id)}
-										className="text-xs text-red-600 hover:text-red-700"
-									>
-										Quitar
-									</button>
+							{/* Carga de miembros del grupo */}
+							{isGroupMembersLoading ? (
+								<div className="flex items-center justify-center gap-2 py-2">
+									<div className="h-4 w-4 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
+									<span className="text-xs text-worklyst-text-sub">
+										Cargando miembros del grupo...
+									</span>
 								</div>
-							))}
+							) : groupMembersError ? (
+								<div className="flex flex-col items-center gap-1 py-2 text-center">
+									<p className="text-xs text-red-500">{groupMembersError}</p>
+									{selectedGroupId && (
+										<button
+											type="button"
+											onClick={() => loadGroupMembers(selectedGroupId)}
+											className="text-xs font-medium text-primary-600 hover:text-primary-700"
+										>
+											Reintentar
+										</button>
+									)}
+								</div>
+							) : (
+								<>
+									{/* Miembros seleccionados */}
+									{selectedMembers.map((member) => (
+										<div key={member.id} className="flex items-center gap-3">
+											<Avatar name={member.nombre} size="sm" />
+											<div className="flex-1 min-w-0">
+												<p className="text-sm font-medium text-worklyst-text truncate">
+													{member.nombre}
+												</p>
+												<p className="text-xs text-worklyst-text-sub truncate">
+													{member.email}
+												</p>
+											</div>
+											<button
+												type="button"
+												onClick={() => handleRemoveMember(member.id)}
+												className="text-xs text-red-600 hover:text-red-700"
+											>
+												Quitar
+											</button>
+										</div>
+									))}
 
-							{selectedMembers.length === 0 && (
-								<p className="text-xs text-worklyst-text-sub text-center py-2">
-									Aún no has agregado miembros
-								</p>
+									{selectedMembers.length === 0 && (
+										<p className="text-xs text-worklyst-text-sub text-center py-2">
+											{mode === "create" && hasGroups && !selectedGroupId
+												? "Selecciona un grupo o busca personas para agregarlas"
+												: "Aún no has agregado miembros"}
+										</p>
+									)}
+								</>
 							)}
 						</div>
 					</div>
@@ -419,7 +501,7 @@ export function ProjectFormModal({
 						<Button
 							type="button"
 							onClick={handleSubmit}
-							disabled={pending}
+							disabled={pending || isGroupMembersLoading}
 							className="bg-primary-600 hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-60"
 						>
 							{pending

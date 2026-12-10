@@ -15,8 +15,15 @@ export async function searchUsers(
 		}
 		const params = new URLSearchParams();
 		params.append("nombre", query.trim());
-		const response = await api.get<User[]>(`/api/users?${params.toString()}`);
-		return response.data;
+		const response = await api.get<
+			Array<{ id: string; usuario: string; email: string }>
+		>(`/api/users?${params.toString()}`);
+		// Mapear `usuario` del backend a `nombre` de la UI
+		return response.data.map((u) => ({
+			id: u.id,
+			nombre: u.usuario,
+			email: u.email,
+		}));
 	} catch (error) {
 		console.error("Error searching users:", error);
 		return [];
@@ -25,8 +32,17 @@ export async function searchUsers(
 
 export async function getUserById(id: string): Promise<User | null> {
 	try {
-		const response = await api.get<User>(`/api/users/${id}`);
-		return response.data;
+		const response = await api.get<{
+			id: string;
+			usuario: string;
+			email: string;
+		}>(`/api/users/${id}`);
+		// Mapear `usuario` del backend a `nombre` de la UI
+		return {
+			id: response.data.id,
+			nombre: response.data.usuario,
+			email: response.data.email,
+		};
 	} catch (error) {
 		console.error("Error getting user by ID:", error);
 		return null;

@@ -118,3 +118,57 @@ describe("groupsApi.create", () => {
 		expect(error.message).toBe("El nombre del grupo es obligatorio");
 	});
 });
+
+describe("groupsApi.getDetail", () => {
+	it("getDetail() fetches the group with its members and maps them", async () => {
+		const get = vi.spyOn(api, "get").mockResolvedValue({
+			data: {
+				...backendGroup(),
+				miembros: [
+					{
+						id: "u1",
+						nombre: "Ada Lovelace",
+						email: "ada@worklyst.com",
+						fecha_union: "2026-01-02",
+					},
+					{
+						id: "u2",
+						nombre: "Alan Turing",
+						email: "alan@worklyst.com",
+						fecha_union: "2026-01-03",
+					},
+				],
+			},
+		});
+
+		const detail = await groupsApi.getDetail("g1");
+
+		expect(get).toHaveBeenCalledWith("/api/groups/g1");
+		expect(detail).toEqual({
+			id: "g1",
+			nombre: "Grupo base",
+			descripcion: "Descripción base",
+			creador: "Ada Lovelace",
+			creadoEn: "2026-01-01",
+			totalMiembros: 3,
+			totalProyectos: 2,
+			miembros: [
+				{ id: "u1", nombre: "Ada Lovelace", email: "ada@worklyst.com" },
+				{ id: "u2", nombre: "Alan Turing", email: "alan@worklyst.com" },
+			],
+		});
+	});
+
+	it("getDetail() rejects with a normalized not_found error", async () => {
+		vi.spyOn(api, "get").mockRejectedValue(
+			httpError(404, "Grupo no encontrado o no activo"),
+		);
+
+		const error = await groupsApi.getDetail("g404").catch((e) => e);
+
+		expect(error).toBeInstanceOf(GroupsError);
+		expect(error.code).toBe("not_found");
+		expect(error.status).toBe(404);
+		expect(error.message).toBe("Grupo no encontrado o no activo");
+	});
+});

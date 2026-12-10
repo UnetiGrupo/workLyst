@@ -102,7 +102,7 @@ describe("projectsApi.list", () => {
 				return { data: [backendProject()] };
 			}
 			if (url === "/api/users/user-123") {
-				return { data: { id: "user-123", nombre: "Ada Lovelace", email: "ada@example.com" } };
+				return { data: { id: "user-123", usuario: "Ada Lovelace", email: "ada@example.com" } };
 			}
 			throw new Error(`Unexpected GET ${url}`);
 		});
@@ -132,7 +132,7 @@ describe("projectsApi.list", () => {
 				};
 			}
 			if (url === "/api/users/user-123") {
-				return { data: { id: "user-123", nombre: "Ada Lovelace", email: "ada@example.com" } };
+				return { data: { id: "user-123", usuario: "Ada Lovelace", email: "ada@example.com" } };
 			}
 			throw new Error(`Unexpected GET ${url}`);
 		});

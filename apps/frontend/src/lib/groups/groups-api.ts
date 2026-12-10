@@ -4,15 +4,19 @@ import { api } from "#/lib/api";
 import {
 	BackendCreatedGroupSchema,
 	type BackendGroup,
+	BackendGroupDetailSchema,
 	BackendGroupSchema,
 	type Group,
+	type GroupDetail,
 	GroupsError,
 	mapBackendGroup,
+	mapBackendGroupDetail,
 } from "#/lib/groups/types";
 
 /** Operaciones de grupos que consumen la vista y el hook. */
 export interface GroupsService {
 	list(): Promise<Group[]>;
+	getDetail(groupId: string): Promise<GroupDetail>;
 	create(input: CreateGroupInput): Promise<Group>;
 }
 
@@ -104,6 +108,17 @@ export const groupsApi: GroupsService = {
 			const response = await api.get<unknown>("/api/groups");
 			const parsed = z.array(BackendGroupSchema).parse(response.data);
 			return parsed.map(mapBackendGroup);
+		} catch (error) {
+			throw toGroupsError(error);
+		}
+	},
+
+	async getDetail(groupId: string): Promise<GroupDetail> {
+		try {
+			// El backend devuelve el grupo extendido con `miembros`.
+			const response = await api.get<unknown>(`/api/groups/${groupId}`);
+			const parsed = BackendGroupDetailSchema.parse(response.data);
+			return mapBackendGroupDetail(parsed);
 		} catch (error) {
 			throw toGroupsError(error);
 		}

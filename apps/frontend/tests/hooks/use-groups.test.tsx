@@ -10,6 +10,7 @@ import { GroupsError, type Group } from "#/lib/groups/types";
 
 type ServiceDouble = GroupsService & {
 	list: Mock;
+	getDetail: Mock;
 	create: Mock;
 };
 
@@ -29,6 +30,7 @@ function makeGroup(overrides: Partial<Group> = {}): Group {
 function makeService(groups: Group[] = []): ServiceDouble {
 	return {
 		list: vi.fn().mockResolvedValue(groups),
+		getDetail: vi.fn(),
 		create: vi.fn(),
 	};
 }

@@ -1,6 +1,8 @@
 /** Tipos compartidos del módulo de grupos (contrato real del backend). */
 import { z } from "zod";
 
+import type { User } from "#/lib/user-api";
+
 /** Esquema de un grupo tal como llega de `GET /api/groups`. */
 export const BackendGroupSchema = z.object({
 	id: z.string(),
@@ -24,6 +26,23 @@ export const BackendCreatedGroupSchema = BackendGroupSchema.omit({
 	total_proyectos: true,
 });
 
+/** Miembro del detalle tal como llega de `GET /api/groups/:id`. */
+export const BackendGroupMemberSchema = z.object({
+	id: z.string(),
+	nombre: z.string(),
+	email: z.string(),
+	fecha_union: z.string(),
+});
+
+export type BackendGroupMember = z.infer<typeof BackendGroupMemberSchema>;
+
+/** Detalle del backend: el grupo con sus miembros. */
+export const BackendGroupDetailSchema = BackendGroupSchema.extend({
+	miembros: z.array(BackendGroupMemberSchema),
+});
+
+export type BackendGroupDetail = z.infer<typeof BackendGroupDetailSchema>;
+
 /** Grupo en su modelo de UI: campos normalizados en inglés. */
 export interface Group {
 	id: string;
@@ -33,6 +52,12 @@ export interface Group {
 	creadoEn: string;
 	totalMiembros: number;
 	totalProyectos: number;
+}
+
+/** Detalle de un grupo con sus miembros (`GET /api/groups/:id`). */
+export interface GroupDetail extends Group {
+	/** Miembros del grupo en el modelo de usuario de la UI. */
+	miembros: User[];
 }
 
 /** Valores del formulario de crear grupo. */
@@ -76,5 +101,17 @@ export function mapBackendGroup(raw: BackendGroup): Group {
 		creadoEn: raw.creado_en,
 		totalMiembros: raw.total_miembros,
 		totalProyectos: raw.total_proyectos,
+	};
+}
+
+/** Traduce el detalle del backend al modelo de UI (pura, sin efectos). */
+export function mapBackendGroupDetail(raw: BackendGroupDetail): GroupDetail {
+	return {
+		...mapBackendGroup(raw),
+		miembros: raw.miembros.map((member) => ({
+			id: member.id,
+			nombre: member.nombre,
+			email: member.email,
+		})),
 	};
 }

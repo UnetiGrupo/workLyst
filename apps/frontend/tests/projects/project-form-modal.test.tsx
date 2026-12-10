@@ -5,14 +5,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ProjectFormModal } from "#/components/projects/project-form-modal";
 import { groupsService } from "#/lib/groups/groups-api";
-import type { Group } from "#/lib/groups/types";
+import { GroupsError, type Group, type GroupDetail } from "#/lib/groups/types";
 import type { Project, ProjectFormValues } from "#/lib/projects/types";
+import { searchUsers, type User } from "#/lib/user-api";
+import { useAuthStore } from "#/stores/auth-store";
 
 vi.mock("#/lib/groups/groups-api", () => ({
 	groupsService: {
 		list: vi.fn(),
+		getDetail: vi.fn(),
 	},
 }));
+
+vi.mock("#/lib/user-api", () => ({
+	searchUsers: vi.fn(),
+}));
+
+/** Id del usuario autenticado en estos tests. */
+const CURRENT_USER_ID = "user-me";
 
 function makeProject(overrides: Partial<Project> = {}): Project {
 	return {
@@ -45,6 +55,18 @@ const defaultGroups: Group[] = [
 	makeGroup(),
 	makeGroup({ id: "g2", nombre: "Grupo Beta" }),
 ];
+
+/** Miembros del detalle del Grupo Alfa: incluyen al usuario actual porque el
+ * backend siempre lo devuelve; el modal debe excluirlo. */
+const alfaMembers: User[] = [
+	{ id: CURRENT_USER_ID, nombre: "Yo", email: "yo@worklyst.com" },
+	{ id: "u2", nombre: "Juan Pérez", email: "juan@worklyst.com" },
+	{ id: "u3", nombre: "María López", email: "maria@worklyst.com" },
+];
+
+function makeGroupDetail(members: User[]): GroupDetail {
+	return { ...defaultGroups[0], miembros: members };
+}
 
 interface ModalProps {
 	open?: boolean;
@@ -81,13 +103,40 @@ function descriptionInput() {
 	return screen.getByLabelText("Descripción") as HTMLTextAreaElement;
 }
 
+/** Usuario de userEvent tipado sin depender de la exportación del paquete. */
+type TestUser = ReturnType<typeof userEvent.setup>;
+
+/** Navega al paso 2 con un nombre válido. */
+async function goToMembersStep(user: TestUser) {
+	await user.type(nameInput(), "Proyecto nuevo");
+	await user.click(screen.getByRole("button", { name: "Siguiente" }));
+}
+
+/** Abre el desplegable de grupos y elige una opción en el paso 2. */
+async function selectGroup(user: TestUser, optionName: string) {
+	await user.click(screen.getByRole("combobox"));
+	await user.click(screen.getByRole("option", { name: optionName }));
+}
+
 afterEach(() => {
 	cleanup();
 	vi.restoreAllMocks();
+	useAuthStore.setState({ token: null, user: null, status: "guest" });
 });
 
 beforeEach(() => {
 	vi.mocked(groupsService.list).mockResolvedValue(defaultGroups);
+	vi.mocked(groupsService.getDetail).mockResolvedValue(
+		makeGroupDetail(alfaMembers),
+	);
+	vi.mocked(searchUsers).mockResolvedValue([]);
+	useAuthStore.setState({
+		user: {
+			id: CURRENT_USER_ID,
+			email: "yo@worklyst.com",
+			nombre: "Yo",
+		},
+	});
 });
 
 describe("ProjectFormModal modes", () => {
@@ -339,44 +388,182 @@ describe("ProjectFormModal service error and loading", () => {
 	});
 });
 
-describe("ProjectFormModal group selector", () => {
-	it("shows the group selector with the user groups in create mode", async () => {
+describe("ProjectFormModal member modes", () => {
+	it("shows the group dropdown and search when the user has groups", async () => {
+		const user = userEvent.setup();
 		renderModal();
+		await goToMembersStep(user);
 
-		const select = (await screen.findByTestId(
-			"project-group-select",
-		)) as HTMLSelectElement;
-		const options = Array.from(select.options).map(
-			(option) => option.textContent,
-		);
-		expect(options).toEqual(["Sin grupo", "Grupo Alfa", "Grupo Beta"]);
+		expect(screen.getByRole("combobox")).toBeTruthy();
+		expect(screen.getByLabelText("Buscar Personas")).toBeTruthy();
+		expect(
+			screen.getByText("Selecciona un grupo o busca personas para agregarlas"),
+		).toBeTruthy();
+
+		await user.click(screen.getByRole("combobox"));
+		expect(screen.getByRole("option", { name: "Grupo Alfa" })).toBeTruthy();
+		expect(screen.getByRole("option", { name: "Grupo Beta" })).toBeTruthy();
 	});
 
-	it("hides the group selector in edit mode", async () => {
+	it("disables the group dropdown when there are no groups", async () => {
+		vi.mocked(groupsService.list).mockResolvedValue([]);
+		const user = userEvent.setup();
+		renderModal();
+		await goToMembersStep(user);
+
+		const combobox = screen.getByRole("combobox") as HTMLButtonElement;
+		expect(combobox.disabled).toBe(true);
+		expect(screen.getByText("Sin grupo")).toBeTruthy();
+		expect(screen.getByLabelText("Buscar Personas")).toBeTruthy();
+	});
+
+	it("keeps the modal open when Escape only closes the group dropdown", async () => {
+		const user = userEvent.setup();
+		const { onClose } = renderModal();
+		await goToMembersStep(user);
+
+		await user.click(screen.getByRole("combobox"));
+		expect(screen.getByRole("listbox")).toBeTruthy();
+
+		await user.keyboard("{Escape}");
+
+		expect(screen.queryByRole("listbox")).toBeNull();
+		expect(onClose).not.toHaveBeenCalled();
+		expect(
+			screen.getByRole("dialog", { name: "Nuevo proyecto" }),
+		).toBeTruthy();
+	});
+
+	it("hides the group tools in edit mode", async () => {
+		const user = userEvent.setup();
 		renderModal({ mode: "edit", project: makeProject() });
 
 		// El listado de grupos solo se pide en creación.
 		await waitFor(() => {
 			expect(groupsService.list).not.toHaveBeenCalled();
 		});
-		expect(screen.queryByTestId("project-group-select")).toBeNull();
+
+		await user.click(screen.getByRole("button", { name: "Siguiente" }));
+		expect(screen.queryByRole("combobox")).toBeNull();
+		expect(screen.queryByRole("radio", { name: "Usar Grupo" })).toBeNull();
+		expect(screen.getByLabelText("Buscar Personas")).toBeTruthy();
 	});
 
-	it("submits the selected group id", async () => {
+	it("loads the group members when a group is selected and submits them", async () => {
 		const user = userEvent.setup();
 		const { onSubmit } = renderModal();
+		await goToMembersStep(user);
 
-		const select = await screen.findByTestId("project-group-select");
-		await user.selectOptions(select, "g2");
-		await user.type(nameInput(), "Proyecto agrupado");
-		await user.click(screen.getByRole("button", { name: "Siguiente" }));
+		await selectGroup(user, "Grupo Alfa");
+
+		// El usuario actual queda fuera de la lista de miembros: es el
+		// propietario y aparece una sola vez.
+		expect(await screen.findByText("Juan Pérez")).toBeTruthy();
+		expect(screen.getByText("María López")).toBeTruthy();
+		expect(screen.getByText("Tú · Propietario")).toBeTruthy();
+		expect(screen.getAllByText("yo@worklyst.com")).toHaveLength(1);
+
+		await user.click(screen.getByRole("button", { name: "Crear proyecto" }));
+
+		expect(groupsService.getDetail).toHaveBeenCalledWith("g1");
+		expect(onSubmit).toHaveBeenCalledWith({
+			nombre: "Proyecto nuevo",
+			descripcion: "",
+			grupoId: "g1",
+			memberIds: ["u2", "u3"],
+		});
+	});
+
+	it("removes an individual group member before submitting", async () => {
+		const user = userEvent.setup();
+		const { onSubmit } = renderModal();
+		await goToMembersStep(user);
+
+		await selectGroup(user, "Grupo Alfa");
+		await screen.findByText("Juan Pérez");
+
+		const removeButtons = screen.getAllByRole("button", { name: "Quitar" });
+		await user.click(removeButtons[0]);
+
+		expect(screen.queryByText("Juan Pérez")).toBeNull();
+		expect(screen.getByText("María López")).toBeTruthy();
+
+		await user.click(screen.getByRole("button", { name: "Crear proyecto" }));
+		expect(onSubmit).toHaveBeenCalledWith({
+			nombre: "Proyecto nuevo",
+			descripcion: "",
+			grupoId: "g1",
+			memberIds: ["u3"],
+		});
+	});
+
+	it("combines group members with manual search without switching modes", async () => {
+		vi.mocked(searchUsers).mockResolvedValue([
+			{ id: "u4", nombre: "Sofía Ramírez", email: "sofia@worklyst.com" },
+		]);
+		const user = userEvent.setup();
+		const { onSubmit } = renderModal();
+		await goToMembersStep(user);
+
+		await selectGroup(user, "Grupo Alfa");
+		expect(await screen.findByText("Juan Pérez")).toBeTruthy();
+
+		// Search is available right away — no mode switch needed.
+		expect(screen.getByLabelText("Buscar Personas")).toBeTruthy();
+
+		await user.type(screen.getByLabelText("Buscar Personas"), "Sofía");
+		await waitFor(() => {
+			expect(
+				screen.getByRole("button", { name: /Sofía Ramírez/ }),
+			).toBeTruthy();
+		});
+		await user.click(screen.getByRole("button", { name: /Sofía Ramírez/ }));
+
+		expect(screen.getByText("Sofía Ramírez")).toBeTruthy();
 		await user.click(screen.getByRole("button", { name: "Crear proyecto" }));
 
 		expect(onSubmit).toHaveBeenCalledWith({
-			nombre: "Proyecto agrupado",
+			nombre: "Proyecto nuevo",
 			descripcion: "",
-			grupoId: "g2",
-			memberIds: [],
+			grupoId: "g1",
+			memberIds: ["u2", "u3", "u4"],
+		});
+	});
+
+	it("shows an error with retry when the group members fail to load", async () => {
+		vi.mocked(groupsService.getDetail)
+			.mockRejectedValueOnce(
+				new GroupsError(
+					"network",
+					"No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.",
+					0,
+				),
+			)
+			.mockResolvedValueOnce(makeGroupDetail(alfaMembers));
+		const user = userEvent.setup();
+		const { onSubmit } = renderModal();
+		await goToMembersStep(user);
+
+		await selectGroup(user, "Grupo Alfa");
+
+		expect(
+			await screen.findByText(
+				"No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.",
+			),
+		).toBeTruthy();
+		expect(
+			screen.getByRole("button", { name: "Reintentar" }),
+		).toBeTruthy();
+
+		await user.click(screen.getByRole("button", { name: "Reintentar" }));
+		expect(await screen.findByText("Juan Pérez")).toBeTruthy();
+
+		await user.click(screen.getByRole("button", { name: "Crear proyecto" }));
+		expect(onSubmit).toHaveBeenCalledWith({
+			nombre: "Proyecto nuevo",
+			descripcion: "",
+			grupoId: "g1",
+			memberIds: ["u2", "u3"],
 		});
 	});
 });

@@ -212,6 +212,7 @@ export function useProjects(
 						nombre: values.nombre,
 						descripcion: values.descripcion,
 						grupoId: values.grupoId ?? undefined,
+						memberIds: values.memberIds,
 					});
 					setProjects((current) => [...current, created]);
 				}
