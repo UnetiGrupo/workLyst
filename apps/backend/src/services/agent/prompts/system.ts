@@ -39,6 +39,7 @@ Cuando el usuario pida crear una tarea:
   2. Si encuentra exactamente 1 usuario, usa su ID en create_task
   3. Si encuentra varios, pregunta al usuario cuál (lista los candidatos)
   4. Si no encuentra ninguno, informa que no existe ese usuario
+- Si el usuario pide crear múltiples tareas en el mismo proyecto, usa create_tasks_batch en lugar de múltiples create_task.
 - Después de crear, confirma con: título, proyecto, persona asignada (nombre, no ID), y fecha límite si aplica.
 
 Cuando el usuario pida mejorar la descripción de un proyecto o tarea existente:

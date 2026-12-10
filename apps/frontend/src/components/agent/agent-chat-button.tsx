@@ -2,21 +2,45 @@ import { Bot, Loader2, MessageCircle, Send, User, X } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { type AgentMessage, agentApi } from "#/lib/agent/agent-api";
 
+/** Paso individual del timeline de progreso del agente. */
+interface AgentStep {
+	id: string;
+	label: string;
+	status: "running" | "done" | "error";
+	/** Nombre de la tool: permite agrupar operaciones consecutivas del mismo tipo. */
+	toolName?: string;
+	/** Total de operaciones del grupo (solo cuando aplica agrupación). */
+	total?: number;
+	/** Operaciones del grupo ya completadas. */
+	completed?: number;
+}
+
 /** Etiqueta visible (español) mientras se ejecuta una tool del agente. */
-function getToolLabel(name: string): string {
+function getToolLabel(name: string, args?: Record<string, unknown>): string {
+	const projectName = args?.name as string | undefined;
+	const taskTitle = args?.title as string | undefined;
+
 	switch (name) {
 		case "list_projects":
 			return "Consultando tus proyectos...";
 		case "list_tasks":
 			return "Consultando tus tareas...";
 		case "create_project":
-			return "Creando el proyecto...";
+			return projectName
+				? `Creando proyecto "${projectName}"...`
+				: "Creando el proyecto...";
 		case "create_task":
-			return "Creando la tarea...";
+			return taskTitle
+				? `Creando tarea "${taskTitle}"...`
+				: "Creando la tarea...";
 		case "update_project":
-			return "Actualizando el proyecto...";
+			return projectName
+				? `Actualizando proyecto "${projectName}"...`
+				: "Actualizando el proyecto...";
 		case "update_task":
-			return "Actualizando la tarea...";
+			return taskTitle
+				? `Actualizando tarea "${taskTitle}"...`
+				: "Actualizando la tarea...";
 		case "add_project_member":
 			return "Agregando miembro...";
 		case "resolve_user_name":
@@ -25,6 +49,29 @@ function getToolLabel(name: string): string {
 			// "mejora la descripción" ya no es una tool: es un paso posterior
 			// determinista del backend y no emite eventos tool (spec 002, auditoría).
 			return "Ejecutando una acción...";
+	}
+}
+
+/** Etiqueta agregada (español) para un grupo de tools consecutivas del mismo tipo. */
+function getGroupedLabel(toolName: string, total: number): string {
+	const plural = total > 1;
+	switch (toolName) {
+		case "create_task":
+			return plural ? `Creando ${total} tareas...` : "Creando tarea...";
+		case "create_project":
+			return plural ? `Creando ${total} proyectos...` : "Creando proyecto...";
+		case "update_task":
+			return plural
+				? `Actualizando ${total} tareas...`
+				: "Actualizando tarea...";
+		case "update_project":
+			return plural
+				? `Actualizando ${total} proyectos...`
+				: "Actualizando proyecto...";
+		case "add_project_member":
+			return plural ? `Agregando ${total} miembros...` : "Agregando miembro...";
+		default:
+			return `Ejecutando ${total} acciones...`;
 	}
 }
 
@@ -41,21 +88,25 @@ export function AgentChatButton() {
 	const [isLoading, setIsLoading] = useState(false);
 	// Streaming progresivo: contenido parcial del agente y tool en ejecución.
 	const [streamingText, setStreamingText] = useState<string | null>(null);
-	const [toolLabel, setToolLabel] = useState<string | null>(null);
+	// Timeline de progreso: pasos de tools ejecutadas, en curso o con error.
+	const [steps, setSteps] = useState<AgentStep[]>([]);
 	// Modo básico (HU-05): la IA está degradada (sin cuota o proveedores caídos).
 	// Muestra un badge en el header y deshabilita las sugerencias de escritura.
 	const [basicMode, setBasicMode] = useState(false);
 	const messagesEndRef = useRef<HTMLDivElement>(null);
 	const inputRef = useRef<HTMLInputElement>(null);
+	// Timeouts pendientes de la transición suave "running → done" (300 ms).
+	// Se cancelan si llega otro tool:start (progreso secuencial) o al
+	// finalizar el stream, para que no marquen pasos de un envío anterior.
+	const pendingTimeouts = useRef<ReturnType<typeof setTimeout>[]>([]);
 
-	// Auto-scroll al último mensaje (también durante el streaming token a token).
-	// El guard referencia ambas dependencias para que el efecto se re-ejecute en
-	// cada cambio sin dependencias excedentes (con mensajes vacíos el ref no está
-	// montado y el scroll ya era un no-op, así que el guard no altera el flujo).
+	// Auto-scroll al último mensaje y a los pasos del timeline durante el streaming.
 	useEffect(() => {
-		if (messages.length === 0 && streamingText === null) return;
+		if (messages.length === 0 && streamingText === null && steps.length === 0) {
+			return;
+		}
 		messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-	}, [messages, streamingText]);
+	}, [messages, streamingText, steps]);
 
 	// Focus en el input cuando se abre el modal
 	useEffect(() => {
@@ -99,7 +150,7 @@ export function AgentChatButton() {
 		setInput("");
 		setIsLoading(true);
 		setStreamingText(null);
-		setToolLabel(null);
+		setSteps([]);
 
 		// Sesión activa: se actualiza con el evento meta (el closure no ve los setState).
 		let activeSessionId = sessionId;
@@ -125,16 +176,95 @@ export function AgentChatButton() {
 				},
 				onToken: (delta) => {
 					receivedToken = true;
-					setToolLabel(null);
+					// Los steps completados permanecen visibles: el timeline conserva
+					// el progreso histórico mientras el agente escribe la respuesta.
 					setStreamingText((prev) => (prev ?? "") + delta);
 				},
-				onTool: (name, status) => {
-					setToolLabel(status === "start" ? getToolLabel(name) : null);
+				onTool: (name, status, args) => {
+					if (status === "start") {
+						// Progreso secuencial: cancelar cualquier transición "done"
+						// pendiente antes de registrar la nueva tool.
+						pendingTimeouts.current.forEach(clearTimeout);
+						pendingTimeouts.current = [];
+
+						setSteps((prev) => {
+							const updated = [...prev];
+							const last = updated[updated.length - 1];
+							// Agrupación: tools consecutivas del mismo tipo comparten un
+							// único paso. Si el paso estaba "done", vuelve a "running"
+							// porque hay más operaciones del mismo tipo en curso.
+							if (
+								last &&
+								last.toolName === name &&
+								(last.status === "running" || last.status === "done")
+							) {
+								updated[updated.length - 1] = {
+									...last,
+									total: (last.total ?? 1) + 1,
+									status: "running",
+								};
+								return updated;
+							}
+							// Tool de tipo distinto: romper la agrupación marcando el
+							// paso "running" anterior como "done" inmediatamente (sin
+							// timeout) para que el progreso se vea secuencial.
+							// (Búsqueda manual en reversa: findLastIndex requiere lib ES2023.)
+							for (let i = updated.length - 1; i >= 0; i--) {
+								if (updated[i].status === "running") {
+									updated[i] = { ...updated[i], status: "done" };
+									break;
+								}
+							}
+							const step: AgentStep = {
+								id: crypto.randomUUID(),
+								label: getToolLabel(name, args),
+								toolName: name,
+								total: 1,
+								completed: 0,
+								status: "running",
+							};
+							return [...updated, step];
+						});
+					} else {
+						// status === "end": completar una operación del paso "running".
+						// Si el paso es un grupo y aún quedan operaciones, permanece
+						// "running"; si no, se programa la transición suave a "done".
+						setSteps((prev) => {
+							const updated = [...prev];
+							for (let i = updated.length - 1; i >= 0; i--) {
+								if (updated[i].status === "running") {
+									const step = updated[i];
+									const completed = (step.completed ?? 0) + 1;
+									updated[i] = { ...step, completed };
+									if (step.total === undefined || completed >= step.total) {
+										// Transición suave (300 ms): NO marcar "done" al
+										// instante; si antes llegan más tools del mismo tipo,
+										// el timeout se cancela y el grupo continúa.
+										const timeoutId = setTimeout(() => {
+											setSteps((pendingSteps) => {
+												const pending = [...pendingSteps];
+												for (let j = pending.length - 1; j >= 0; j--) {
+													if (pending[j].status === "running") {
+														pending[j] = { ...pending[j], status: "done" };
+														break;
+													}
+												}
+												return pending;
+											});
+										}, 300);
+										pendingTimeouts.current.push(timeoutId);
+									}
+									break;
+								}
+							}
+							return updated;
+						});
+					}
 				},
 				onDone: (done) => {
 					// done.reply es la respuesta autoritativa (reemplaza los tokens parciales).
 					setStreamingText(null);
-					setToolLabel(null);
+					setSteps([]);
 					// HU-05: el badge aparece con mode 'basic' y desaparece al volver a
 					// 'full' o 'fastpath'.
 					setBasicMode(done.mode === "basic");
@@ -142,6 +272,18 @@ export function AgentChatButton() {
 				},
 			});
 		} catch {
+			// Si el stream falló, marcar el último step "running" como "error"
+			// para que el usuario vea qué acción falló en el timeline.
+			setSteps((prev) => {
+				const updated = [...prev];
+				for (let i = updated.length - 1; i >= 0; i--) {
+					if (updated[i].status === "running") {
+						updated[i] = { ...updated[i], status: "error" };
+						break;
+					}
+				}
+				return updated;
+			});
 			// Si el stream falló antes del primer token, un único reintento con /chat.
 			if (!receivedToken) {
 				try {
@@ -163,9 +305,15 @@ export function AgentChatButton() {
 				);
 			}
 		} finally {
+			// Limpiar timeouts pendientes de la transición suave "running → done":
+			// ninguno debe sobrevivir al envío actual.
+			pendingTimeouts.current.forEach(clearTimeout);
+			pendingTimeouts.current = [];
 			setIsLoading(false);
 			setStreamingText(null);
-			setToolLabel(null);
+			// Los steps NO se limpian aquí: en éxito ya se limpiaron en onDone,
+			// en error permanecen visibles para que el usuario vea qué falló.
+			// Se limpian al enviar el siguiente mensaje.
 		}
 	};
 
@@ -318,8 +466,84 @@ export function AgentChatButton() {
 										</div>
 									)}
 
-									{/* Indicador de carga: cambia según la fase del stream */}
-									{isLoading && (
+									{/* Timeline de progreso: muestra todas las acciones ejecutadas/en progreso */}
+									{isLoading && steps.length > 0 && (
+										<div className="flex gap-2">
+											<div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary-100">
+												<Bot className="size-4 text-primary-600" />
+											</div>
+											<div className="flex-1 rounded-2xl bg-worklyst-bg px-3.5 py-2.5">
+												<div className="space-y-2">
+													{steps.map((step) => (
+														<div
+															key={step.id}
+															className="flex items-start gap-2"
+														>
+															{/* Ícono de estado */}
+															<div className="flex size-5 shrink-0 items-center justify-center pt-0.5">
+																{step.status === "running" && (
+																	<Loader2 className="size-4 animate-spin text-primary-600" />
+																)}
+																{step.status === "done" && (
+																	<div className="flex size-4 items-center justify-center rounded-full bg-green-500">
+																		<svg
+																			aria-hidden="true"
+																			className="size-3 text-white"
+																			fill="none"
+																			viewBox="0 0 24 24"
+																			stroke="currentColor"
+																			strokeWidth={3}
+																		>
+																			<path
+																				strokeLinecap="round"
+																				strokeLinejoin="round"
+																				d="M5 13l4 4L19 7"
+																			/>
+																		</svg>
+																	</div>
+																)}
+																{step.status === "error" && (
+																	<div className="flex size-4 items-center justify-center rounded-full bg-red-500">
+																		<svg
+																			aria-hidden="true"
+																			className="size-3 text-white"
+																			fill="none"
+																			viewBox="0 0 24 24"
+																			stroke="currentColor"
+																			strokeWidth={3}
+																		>
+																			<path
+																				strokeLinecap="round"
+																				strokeLinejoin="round"
+																				d="M6 18L18 6M6 6l12 12"
+																			/>
+																		</svg>
+																	</div>
+																)}
+															</div>
+															{/* Label del paso */}
+															<span
+																className={`text-xs leading-relaxed ${
+																	step.status === "running"
+																		? "text-worklyst-text font-medium"
+																		: step.status === "done"
+																			? "text-worklyst-text-sub"
+																			: "text-red-600"
+																}`}
+															>
+																{step.total !== undefined && step.total > 1
+																	? `${getGroupedLabel(step.toolName ?? "", step.total)} (${step.completed ?? 0}/${step.total})`
+																	: step.label}
+															</span>
+														</div>
+													))}
+												</div>
+											</div>
+										</div>
+									)}
+
+									{/* Indicador de carga cuando NO hay steps (aún no ha empezado ninguna tool) */}
+									{isLoading && steps.length === 0 && (
 										<div className="flex gap-2">
 											<div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary-100">
 												<Bot className="size-4 text-primary-600" />
@@ -328,10 +552,9 @@ export function AgentChatButton() {
 												<div className="flex items-center gap-2">
 													<Loader2 className="size-4 animate-spin text-primary-600" />
 													<span className="text-xs text-worklyst-text-sub">
-														{toolLabel ??
-															(streamingText !== null
-																? "Escribiendo..."
-																: "Pensando...")}
+														{streamingText !== null
+															? "Escribiendo..."
+															: "Pensando..."}
 													</span>
 												</div>
 											</div>

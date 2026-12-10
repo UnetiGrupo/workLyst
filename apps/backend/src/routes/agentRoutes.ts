@@ -288,6 +288,89 @@ export function createAgentRouter(deps?: AgentServiceDeps): Router {
 
   /**
    * @swagger
+   * /api/agent/health:
+   *   get:
+   *     summary: Health check del agente (proveedores, cuota y último error)
+   *     tags: [Agente]
+   *     security:
+   *       - apiKeyAuth: []
+   *         bearerAuth: []
+   *     responses:
+   *       200:
+   *         description: Estado del agente (no ejecuta peticiones reales al LLM)
+   *         content:
+   *           application/json:
+   *             schema:
+   *               type: object
+   *               properties:
+   *                 status:
+   *                   type: string
+   *                 timestamp:
+   *                   type: string
+   *                   format: date-time
+   *                 providers:
+   *                   type: object
+   *                   properties:
+   *                     available:
+   *                       type: array
+   *                       items:
+   *                         type: string
+   *                     inCooldown:
+   *                       type: array
+   *                       items:
+   *                         type: string
+   *                     total:
+   *                       type: integer
+   *                 quota:
+   *                   type: object
+   *                   properties:
+   *                     used:
+   *                       type: integer
+   *                     limit:
+   *                       type: integer
+   *                     remaining:
+   *                       type: integer
+   *                     globalUsed:
+   *                       type: integer
+   *                     globalLimit:
+   *                       type: integer
+   *                     globalRemaining:
+   *                       type: integer
+   *                 lastError:
+   *                   type: object
+   *                   nullable: true
+   *                   properties:
+   *                     message:
+   *                       type: string
+   *                     timestamp:
+   *                       type: string
+   *                       format: date-time
+   *       500:
+   *         description: Error interno del servidor
+   */
+  // Agent health check: provider availability, quota state and last logged
+  // error. Read-only diagnostics; it never calls the LLM nor modifies data.
+  router.get('/health', verificarToken, async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      const userId = req.user!.id;
+      const health = await agentService.getHealthStatus(userId);
+
+      res.json({
+        status: 'ok',
+        timestamp: new Date().toISOString(),
+        ...health,
+      });
+    } catch (error) {
+      console.error('Error en /agent/health:', error);
+      res.status(500).json({
+        status: 'error',
+        message: error instanceof Error ? error.message : 'Health check failed',
+      });
+    }
+  });
+
+  /**
+   * @swagger
    * /api/agent/sessions/{sessionId}/messages:
    *   get:
    *     summary: Historial de mensajes visibles de una sesión del agente

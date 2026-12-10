@@ -95,6 +95,50 @@ export const agentTools: ToolDefinition[] = [
       }
     }
   },
+  // HU-04: Creación de tareas en batch
+  {
+    type: 'function',
+    function: {
+      name: 'create_tasks_batch',
+      description: 'Crea múltiples tareas de una vez en el mismo proyecto. Útil cuando el usuario pide crear varias tareas. Todas las tareas se crean en el mismo proyecto y con el mismo asignado.',
+      parameters: {
+        type: 'object',
+        properties: {
+          projectId: {
+            type: 'string',
+            description: 'ID del proyecto donde se crearán las tareas (alternativa a projectName)'
+          },
+          projectName: {
+            type: 'string',
+            description: 'Nombre del proyecto donde se crearán las tareas (se resuelve automáticamente a projectId; alternativa a projectId)'
+          },
+          assignedTo: {
+            type: 'string',
+            description: 'Nombre del usuario asignado a todas las tareas (se resuelve automáticamente a userId; opcional)'
+          },
+          tasks: {
+            type: 'array',
+            description: 'Array de tareas a crear',
+            items: {
+              type: 'object',
+              properties: {
+                title: {
+                  type: 'string',
+                  description: 'Título de la tarea'
+                },
+                description: {
+                  type: 'string',
+                  description: 'Descripción opcional de la tarea'
+                }
+              },
+              required: ['title']
+            }
+          }
+        },
+        required: ['tasks']
+      }
+    }
+  },
   // HU-05: Mejora de descripciones y actualización de entidades.
   // NOTA (auditoría spec 002): improve_description ya NO es una tool del LLM.
   // Se ejecuta como paso posterior determinista en AgentService cuando el

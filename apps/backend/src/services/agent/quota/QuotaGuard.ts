@@ -353,6 +353,55 @@ export class QuotaGuard {
     }
   }
 
+  // Read-only quota status for the user and global counters (does NOT
+  // increment anything). Used by the agent health check to report how much
+  // quota remains. Fail-open: zeros on DB error, same as getUsage().
+  async getUserQuotaStatus(userId: string): Promise<{
+    used: number;
+    limit: number;
+    remaining: number;
+    globalUsed: number;
+    globalLimit: number;
+    globalRemaining: number;
+  }> {
+    try {
+      const day = this.getToday();
+
+      // Per-user calls registered today.
+      const userRow = (await this.obtenerFn(
+        `SELECT calls FROM agent_usage WHERE user_id = $1 AND day = $2`,
+        [userId, day]
+      )) as { calls?: unknown } | undefined;
+      const userUsed = toNumber(userRow?.calls);
+
+      // Global calls: sum across ALL users today.
+      const globalRow = (await this.obtenerFn(
+        `SELECT COALESCE(SUM(calls), 0) AS total FROM agent_usage WHERE day = $1`,
+        [day]
+      )) as { total?: unknown } | undefined;
+      const globalUsed = toNumber(globalRow?.total);
+
+      return {
+        used: userUsed,
+        limit: this.userLimit,
+        remaining: Math.max(0, this.userLimit - userUsed),
+        globalUsed,
+        globalLimit: this.globalLimit,
+        globalRemaining: Math.max(0, this.globalLimit - globalUsed),
+      };
+    } catch (error) {
+      console.error('QuotaGuard: fallo leyendo el estado de cuota (fail-open):', error);
+      return {
+        used: 0,
+        limit: this.userLimit,
+        remaining: this.userLimit,
+        globalUsed: 0,
+        globalLimit: this.globalLimit,
+        globalRemaining: this.globalLimit,
+      };
+    }
+  }
+
   // Log quota_exceeded en logs/agent.jsonl (userId hasheado, alcance y fecha).
   private logQuotaExceeded(userId: string, scope: QuotaScope, day: string): void {
     this.logger.log({

@@ -67,6 +67,18 @@ export class ToolExecutor {
           }
         );
 
+      // Creación de tareas en batch (mismo proyecto y mismo asignado)
+      case 'create_tasks_batch':
+        return await this.executeCreateTasksBatch(
+          userId,
+          args as {
+            projectId?: string;
+            projectName?: string;
+            assignedTo?: string;
+            tasks: Array<{ title: string; description?: string }>;
+          }
+        );
+
       // HU-05: Mejora de descripciones (paso posterior determinista en
       // AgentService) y actualización de entidades. improve_description ya NO
       // es una tool del LLM: se elimina de definitions.ts y su lógica vive en
@@ -501,6 +513,99 @@ export class ToolExecutor {
         due_date: createdTask.due_date,
       },
       message: `Tarea "${args.title}" creada exitosamente`,
+    };
+  }
+
+  // Crea múltiples tareas de una vez en el mismo proyecto (modo batch). Todas
+  // comparten proyecto y asignado: los nombres se resuelven a IDs una sola vez
+  // y las tareas se crean en paralelo con Promise.all(). Si una tarea falla,
+  // las demás se crean igual; la respuesta reporta cuántas se crearon y los
+  // errores (si los hay) para que el modelo los comunique al usuario.
+  private async executeCreateTasksBatch(
+    userId: string,
+    args: {
+      projectId?: string;
+      projectName?: string;
+      assignedTo?: string;
+      tasks: Array<{ title: string; description?: string }>;
+    }
+  ): Promise<{ created: number; tasks: any[]; errors?: string[] }> {
+    // 1. Resolución de nombres a IDs (una sola vez para todo el batch).
+    const needsProjectResolution = !args.projectId && !!args.projectName;
+    const needsAssigneeResolution = !!args.assignedTo;
+
+    const [projectResolution, assigneeResolution] = await Promise.all([
+      needsProjectResolution
+        ? this.resolveProjectByName(userId, args.projectName!)
+        : Promise.resolve(null),
+      needsAssigneeResolution
+        ? this.resolveAssigneeByName(userId, args.assignedTo!)
+        : Promise.resolve(null),
+    ]);
+
+    if (projectResolution && !projectResolution.ok) {
+      const message = 'message' in projectResolution.error
+        ? String(projectResolution.error.message)
+        : 'Proyecto no encontrado';
+      return { created: 0, tasks: [], errors: [message] };
+    }
+    if (assigneeResolution && !assigneeResolution.ok) {
+      const message = 'message' in assigneeResolution.error
+        ? String(assigneeResolution.error.message)
+        : 'Usuario asignado no encontrado';
+      return { created: 0, tasks: [], errors: [message] };
+    }
+
+    const resolvedProjectId =
+      args.projectId ??
+      (projectResolution && projectResolution.ok ? projectResolution.projectId : undefined);
+    const resolvedUserId =
+      assigneeResolution && assigneeResolution.ok ? assigneeResolution.userId : undefined;
+
+    if (!resolvedProjectId) {
+      return {
+        created: 0,
+        tasks: [],
+        errors: ['Falta el proyecto: indica projectId o projectName'],
+      };
+    }
+
+    // 2. Crear todas las tareas en paralelo vía create_task (reutiliza la
+    // validación de acceso y la creación individual). Un fallo en una tarea
+    // no corta las demás: se captura y se reporta como error individual.
+    const createPromises = args.tasks.map(async (task) => {
+      try {
+        return await this.execute('create_task', {
+          projectId: resolvedProjectId,
+          assignedTo: resolvedUserId,
+          title: task.title,
+          description: task.description,
+        }, userId);
+      } catch (error) {
+        return { error: error instanceof Error ? error.message : String(error) };
+      }
+    });
+
+    const results = await Promise.all(createPromises);
+
+    // 3. Separar éxitos y errores. create_task devuelve error como objeto
+    // { error, message } (no lanza), así que también se detecta por forma.
+    const createdTasks = results.filter(
+      (r) => !(r && typeof r === 'object' && 'error' in r)
+    );
+    const errors = results
+      .filter((r): r is { error: string } => Boolean(r && typeof r === 'object' && 'error' in r))
+      .map((r) =>
+        'message' in r && r.message ? `${r.error}: ${r.message}` : r.error
+      );
+
+    // 4. Escritura masiva completada: invalida el caché del usuario.
+    this.cache.invalidate(userId);
+
+    return {
+      created: createdTasks.length,
+      tasks: createdTasks,
+      errors: errors.length > 0 ? errors : undefined,
     };
   }
 

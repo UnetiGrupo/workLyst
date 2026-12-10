@@ -8,6 +8,7 @@ import { AgentLogger } from './logging/AgentLogger';
 import { SessionManager } from './session/SessionManager';
 import { AgentLoop, LoopStreamEvent } from './loop/AgentLoop';
 import { FallbackOrchestrator } from './fallback/FallbackOrchestrator';
+import { ToolCache } from './tools/ToolCache';
 import { randomUUID } from 'crypto';
 
 // Resultado del procesamiento de un mensaje del usuario
@@ -33,7 +34,7 @@ export interface AgentChatResult {
 export type AgentStreamEvent =
   | { type: 'meta'; sessionId: string; provider: string; model?: string }
   | { type: 'token'; delta: string }
-  | { type: 'tool'; name: string; status: 'start' | 'end' }
+  | { type: 'tool'; name: string; status: 'start' | 'end'; args?: Record<string, unknown> }
   | {
       type: 'done';
       reply: string;
@@ -65,6 +66,9 @@ export interface AgentServiceDeps {
   fastPath?: FastPathDeps;
   // Guardia de cuota (HU-05): por defecto usa agent_usage + variables AGENT_*.
   quotaGuard?: QuotaGuard;
+  // Caché de respuestas del agente (modo full): evita repetir la llamada al
+  // LLM para mensajes (casi) idénticos. Por defecto, un ToolCache propio.
+  toolCache?: ToolCache;
 }
 
 // Orquestador del agente: resuelve sesión, aplica cuota y fast-path, ejecuta el
@@ -78,6 +82,7 @@ export class AgentService {
   private logger: AgentLogger;
   private fastPathDeps?: FastPathDeps;
   private quotaGuard: QuotaGuard;
+  private toolCache: ToolCache;
   private sessions: SessionManager;
   private agentLoop: AgentLoop;
   private fallbacks: FallbackOrchestrator;
@@ -92,6 +97,9 @@ export class AgentService {
     this.fastPathDeps = deps?.fastPath ?? { toolExecutor: this.toolExecutor };
     // Cuota (HU-05): por defecto persistida en agent_usage con límites AGENT_*.
     this.quotaGuard = deps?.quotaGuard ?? new QuotaGuard();
+    // Caché de respuestas (modo full): por defecto una instancia propia; en
+    // tests/evals puede inyectarse una compartida o simulada.
+    this.toolCache = deps?.toolCache ?? new ToolCache();
 
     this.sessions = new SessionManager({
       chatForSummary: async (messages) => {
@@ -197,6 +205,40 @@ export class AgentService {
       };
     }
 
+    // Caché de respuestas: si el usuario repite un mensaje (casi) igual dentro
+    // del TTL, se sirve la respuesta previa sin llamar al LLM. Solo aplica a
+    // peticiones que llegarían al modo full (no fast-path): si el fast-path
+    // aplicó, arriba ya se retornó y el caché ni se consulta.
+    // Nota: getCachedResponse devuelve solo el texto de la respuesta (sin las
+    // tool calls que la produjeron), por eso se registra toolCalls vacío.
+    const cachedResponse = this.toolCache.getCachedResponse(userId, message);
+    if (cachedResponse) {
+      console.info(`[AgentService] Cache hit for user ${userId}`);
+
+      // Log del request: no hubo llamada al LLM ni iteraciones del loop.
+      this.logRequest({
+        requestId,
+        startedAt,
+        userId,
+        sessionId: resolvedSessionId,
+        provider: 'cache',
+        iterations: 0,
+        toolCalls: [],
+        mode: 'full',
+      });
+
+      // Persistir en el historial para que la conversación siga siendo coherente.
+      await this.sessions.persistExchange(resolvedSessionId, message, cachedResponse);
+
+      return {
+        reply: cachedResponse,
+        provider: 'cache',
+        toolCallsUsed: [],
+        mode: 'full',
+        sessionId: resolvedSessionId,
+      };
+    }
+
     // HU-05: cuota agotada (usuario o global, reserva denegada) y el fast-path
     // no aplica. Modo básico sin LLM; la reserva no se realizó, no hay que
     // liberar ni registrar nada.
@@ -254,6 +296,11 @@ export class AgentService {
       await this.quotaGuard.recordUsage(userId, usageTokensIn, usageTokensOut);
 
       await this.sessions.persistExchange(resolvedSessionId, message, finalReply);
+
+      // Guardar la respuesta en caché: el modo aquí es siempre "full" (los
+      // errores y el modo basic se manejan en el catch, que no cachéa).
+      this.toolCache.setCachedResponse(userId, message, finalReply, result.toolCallsUsed);
+      console.info(`[AgentService] Cached response for user ${userId}`);
 
       this.logRequest({
         requestId,
@@ -382,6 +429,41 @@ export class AgentService {
       return;
     }
 
+    // Caché de respuestas: si el usuario repite un mensaje (casi) igual dentro
+    // del TTL, se emite la respuesta previa sin llamar al LLM. Solo aplica a
+    // peticiones que llegarían al modo full (no fast-path). Nota:
+    // getCachedResponse devuelve solo el texto (sin las tool calls originales),
+    // por eso se emite toolCallsUsed vacío.
+    const cachedResponse = this.toolCache.getCachedResponse(userId, message);
+    if (cachedResponse) {
+      console.info(`[AgentService] Stream cache hit for user ${userId}`);
+
+      yield { type: 'meta', sessionId: resolvedSessionId, provider: 'cache' };
+      yield { type: 'token', delta: cachedResponse };
+
+      await this.sessions.persistExchange(resolvedSessionId, message, cachedResponse);
+
+      this.logRequest({
+        requestId,
+        startedAt,
+        userId,
+        sessionId: resolvedSessionId,
+        provider: 'cache',
+        iterations: 0,
+        toolCalls: [],
+        mode: 'full',
+      });
+
+      yield {
+        type: 'done',
+        reply: cachedResponse,
+        provider: 'cache',
+        toolCallsUsed: [],
+        mode: 'full',
+      };
+      return;
+    }
+
     // HU-05: cuota agotada (reserva denegada) y el fast-path no aplica: modo
     // básico en streaming; no hubo reserva que liberar ni tokens que registrar.
     if (!reservation.allowed) {
@@ -449,7 +531,7 @@ export class AgentService {
           yield { type: 'token', delta: event.delta };
         } else {
           eventsEmitted = true;
-          yield { type: 'tool', name: event.name, status: event.status };
+          yield { type: 'tool', name: event.name, status: event.status, ...(event.args && { args: event.args }) };
         }
         next = await loopIterator.next();
       }
@@ -466,6 +548,13 @@ export class AgentService {
       await this.quotaGuard.recordUsage(userId, usageTokensIn, usageTokensOut);
 
       await this.sessions.persistExchange(resolvedSessionId, message, finalReply);
+
+      // Guardar la respuesta en caché solo si vino de tool calls reales
+      // (conversaciones simples sin tools no valen la repetición cacheada).
+      if (finalReply && loopResult.toolCallsUsed.length > 0) {
+        this.toolCache.setCachedResponse(userId, message, finalReply, loopResult.toolCallsUsed);
+        console.info(`[AgentService] Cached stream response for user ${userId}`);
+      }
 
       this.logRequest({
         requestId,
@@ -667,6 +756,132 @@ export class AgentService {
       console.error('Error en el paso posterior de mejora de descripción:', error);
       return finalReply;
     }
+  }
+
+  // ── Health check (diagnóstico sin ejecutar peticiones reales) ─────────────
+
+  // Health status of the agent: providers available/in cooldown/with open
+  // circuit, the user's quota (user + global) and the last logged error.
+  // Used by the GET /api/agent/health endpoint; it NEVER calls the LLM and
+  // does not modify any data.
+  async getHealthStatus(userId: string): Promise<{
+    providers: {
+      available: string[];
+      inCooldown: string[];
+      circuitOpen: string[];
+      total: number;
+      failureCounts: Record<string, number>;
+    };
+    quota: {
+      used: number;
+      limit: number;
+      remaining: number;
+      globalUsed: number;
+      globalLimit: number;
+      globalRemaining: number;
+    };
+    lastError: {
+      message: string;
+      timestamp: string;
+    } | null;
+  }> {
+    // Provider cooldown + circuit breaker state (read-only, in-memory).
+    const providerState = this.router.getProvidersWithCooldown();
+    // A provider can be both in cooldown and with an open circuit: use a Set
+    // so it is not double-counted in the total.
+    const allProviders = new Set([
+      ...providerState.available,
+      ...providerState.inCooldown,
+      ...providerState.circuitOpen,
+    ]);
+
+    // Quota of the requesting user (read-only, no counters incremented).
+    const quotaStatus = await this.quotaGuard.getUserQuotaStatus(userId);
+
+    // Last error recorded in the JSONL log (best effort).
+    const lastError = await this.getLastAgentError();
+
+    return {
+      providers: {
+        available: providerState.available,
+        inCooldown: providerState.inCooldown,
+        circuitOpen: providerState.circuitOpen,
+        total: allProviders.size,
+        failureCounts: providerState.failureCounts,
+      },
+      quota: quotaStatus,
+      lastError,
+    };
+  }
+
+  // Reads the most recent entry with an "error" field from logs/agent.jsonl.
+  // Best effort: any failure (missing file, permissions, malformed lines)
+  // returns null instead of throwing.
+  private async getLastAgentError(): Promise<{ message: string; timestamp: string } | null> {
+    try {
+      const fs = await import('fs/promises');
+      const path = await import('path');
+      const logPath = path.join(process.cwd(), 'logs', 'agent.jsonl');
+
+      const content = await fs.readFile(logPath, 'utf-8');
+      const lines = content.trim().split('\n').filter((line) => line.trim().length > 0);
+
+      // Scan backwards for the last entry that carries an "error" field.
+      for (let i = lines.length - 1; i >= 0; i--) {
+        try {
+          const entry = JSON.parse(lines[i]) as { error?: unknown; timestamp?: unknown };
+          if (entry.error) {
+            return {
+              message: this.sanitizeErrorMessage(String(entry.error)),
+              timestamp: String(entry.timestamp ?? ''),
+            };
+          }
+        } catch {
+          // Malformed line: keep scanning.
+        }
+      }
+
+      return null;
+    } catch {
+      // Log file not readable (missing, permissions, ...): no error info.
+      return null;
+    }
+  }
+
+  // Sanitizes error messages to prevent leaking secrets (API keys, tokens, paths).
+  // Maps known error patterns to generic messages and truncates long messages.
+  private sanitizeErrorMessage(message: string): string {
+    // Map known error patterns to generic, safe messages
+    const knownPatterns: Array<{ pattern: RegExp; replacement: string }> = [
+      { pattern: /quota_exceeded/i, replacement: 'Daily quota exceeded. Try again tomorrow.' },
+      { pattern: /Todos los proveedores.*fallaron/i, replacement: 'All AI providers failed. Please try again later.' },
+      { pattern: /All providers failed/i, replacement: 'All AI providers failed. Please try again later.' },
+      { pattern: /No hay proveedores.*disponibles/i, replacement: 'No AI providers available at this time.' },
+      { pattern: /No providers available/i, replacement: 'No AI providers available at this time.' },
+      { pattern: /timeout/i, replacement: 'Request timed out. Please try again.' },
+      { pattern: /rate.?limit/i, replacement: 'Rate limit exceeded. Please wait before trying again.' },
+    ];
+
+    for (const { pattern, replacement } of knownPatterns) {
+      if (pattern.test(message)) {
+        return replacement;
+      }
+    }
+
+    // Remove potential secrets (API keys, tokens, Bearer tokens)
+    let sanitized = message
+      .replace(/sk-[a-zA-Z0-9]{20,}/g, '[REDACTED]') // OpenAI-style keys
+      .replace(/Bearer\s+[a-zA-Z0-9._-]+/gi, 'Bearer [REDACTED]') // Bearer tokens
+      .replace(/AIza[a-zA-Z0-9_-]{35}/g, '[REDACTED]') // Google API keys
+      .replace(/xai-[a-zA-Z0-9]{20,}/g, '[REDACTED]') // xAI keys
+      .replace(/gsk_[a-zA-Z0-9]{20,}/g, '[REDACTED]'); // Groq keys
+
+    // Truncate very long messages (prevent info leakage via verbose errors)
+    if (sanitized.length > 200) {
+      sanitized = sanitized.substring(0, 197) + '...';
+    }
+
+    return sanitized;
   }
 
   // ── Ejecución de tool calls con reglas especiales ─────────────────────────

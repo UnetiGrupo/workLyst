@@ -27,8 +27,8 @@ import { agentTools } from '../tools/definitions';
 // AGENT_MAX_ITERATIONS; el usuario acordó mantener el default en 5).
 const MAX_ITERATIONS = Number(process.env.AGENT_MAX_ITERATIONS || 5);
 
-// Tiempo máximo total de la petición en ms (configurable vía AGENT_TIMEOUT_MS)
-const TIMEOUT_MS = Number(process.env.AGENT_TIMEOUT_MS || 30000);
+// Tiempo máximo total de la petición en ms (configurable vía AGENT_TIMEOUT_MS; default 2min para operaciones complejas)
+const TIMEOUT_MS = Number(process.env.AGENT_TIMEOUT_MS || 120000);
 
 // Máximo de reinicios del loop cuando el proveedor falla a mitad de las tool
 // calls (solo en el camino NO streaming; ver comentario de clase).
@@ -55,7 +55,7 @@ export type LoopStreamEvent =
   // El router seleccionó proveedor (siempre antes del primer token/tool).
   | { type: 'selected'; provider: string; model?: string }
   | { type: 'token'; delta: string }
-  | { type: 'tool'; name: string; status: 'start' | 'end' };
+  | { type: 'tool'; name: string; status: 'start' | 'end'; args?: Record<string, unknown> };
 
 // Opciones compartidas de una ejecución del loop.
 export interface LoopRunOptions {
@@ -98,6 +98,26 @@ export class AgentLoop {
     this.maxRestarts = deps.maxRestarts ?? MAX_RESTARTS;
   }
 
+  // Detectar operaciones complejas (múltiples tool calls de escritura) para ajustar timeout.
+  // Si el mensaje del usuario contiene verbos de acción múltiples o el sistema promete múltiples acciones,
+  // aumentamos el timeout para evitar fallos prematuras.
+  private isComplexOperation(messages: Message[]): boolean {
+    // Buscar el último mensaje de usuario
+    const lastUserMessage = messages.filter((m) => m.role === 'user').pop();
+    if (!lastUserMessage) return false;
+
+    const content = (lastUserMessage.content ?? '').toLowerCase();
+
+    // Patrones que indican operaciones complejas (múltiples acciones)
+    const complexPatterns = [
+      /\b(crear?|crea|creando)\b.*\b(y|además|también|y también)\b.*\b(crear?|crea|asignar?|agregar?)/i,
+      /\b(crear?|crea)\b.*\b(proyecto|tarea)\b.*\b(y|además)\b.*\b(asignar?|agregar?|crear?)/i,
+      /\b(varios|múltiples|muchos)\b.*\b(tareas|proyectos|miembros)\b/i,
+    ];
+
+    return complexPatterns.some((pattern) => pattern.test(content));
+  }
+
   // ── Camino NO streaming (processMessage) ──────────────────────────────────
 
   // Loop clásico: chat() por iteración, con deadline propio (AbortController +
@@ -111,10 +131,18 @@ export class AgentLoop {
     // Proveedores excluidos de los reinicios (acumulan los intentos fallidos).
     let excludedProviders: string[] = [];
 
-    // Deadline global de la petición: AbortController que corta cualquier LLM en curso
+    // Deadline global de la petición: AbortController que corta cualquier LLM en curso.
+    // Calcular timeout adaptativo: 180s para operaciones complejas, 120s para simples
+    const effectiveTimeout = this.isComplexOperation(messages)
+      ? Math.max(this.timeoutMs, 180000) // 3min para complejas
+      : this.timeoutMs;
+
     const controller = new AbortController();
-    const deadlineTimer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const deadlineTimer = setTimeout(() => controller.abort(), effectiveTimeout);
     (deadlineTimer as { unref?: () => void }).unref?.();
+
+    // Loggear timeout usado
+    console.info(`[AgentLoop] Using timeout: ${effectiveTimeout}ms for request`);
 
     try {
       let iteration = 0;
@@ -208,11 +236,18 @@ export class AgentLoop {
 
     // Deadline global + cancelación externa (cierre del cliente SSE): la
     // señal externa aborta el controller combinado; aquí vive su listener.
+    // Calcular timeout adaptativo: 180s para operaciones complejas
+    const effectiveTimeout = this.isComplexOperation(messages)
+      ? Math.max(this.timeoutMs, 180000)
+      : this.timeoutMs;
+
     const controller = new AbortController();
     const onOuterAbort = (): void => controller.abort();
     options.signal?.addEventListener('abort', onOuterAbort, { once: true });
-    const deadlineTimer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const deadlineTimer = setTimeout(() => controller.abort(), effectiveTimeout);
     (deadlineTimer as { unref?: () => void }).unref?.();
+
+    console.info(`[AgentLoop] Using stream timeout: ${effectiveTimeout}ms for request`);
 
     try {
       let reply: string | null = null;
@@ -269,11 +304,7 @@ export class AgentLoop {
                   content: null,
                   toolCalls: event.calls,
                 });
-                for (const toolCall of event.calls) {
-                  yield { type: 'tool', name: toolCall.name, status: 'start' };
-                  await this.executeToolSafely(toolCall, userId, messages, toolCallsUsed);
-                  yield { type: 'tool', name: toolCall.name, status: 'end' };
-                }
+                yield* this.runStreamToolCalls(event.calls, userId, messages, toolCallsUsed);
               }
               // 'done' del stream: si hubo tool calls se continúa el loop; si no,
               // los tokens ya emitidos son la respuesta final.
@@ -311,11 +342,7 @@ export class AgentLoop {
               content: response.content,
               toolCalls: response.toolCalls,
             });
-            for (const toolCall of response.toolCalls) {
-              yield { type: 'tool', name: toolCall.name, status: 'start' };
-              await this.executeToolSafely(toolCall, userId, messages, toolCallsUsed);
-              yield { type: 'tool', name: toolCall.name, status: 'end' };
-            }
+            yield* this.runStreamToolCalls(response.toolCalls, userId, messages, toolCallsUsed);
           }
         } catch (error) {
           // Deadline global agotado: se corta el loop y se emite lo que se tenga.
@@ -341,48 +368,146 @@ export class AgentLoop {
 
   // ── Helpers compartidos por ambos caminos (AC HU-01, sin duplicación) ─────
 
+  // Agrupa tool calls por nombre de tool (create_task, create_project, ...).
+  // Usada para detectar lotes de la MISMA tool que pueden ejecutarse en
+  // paralelo. El Map preserva el orden de primera aparición de cada tool.
+  private groupToolCallsByType(toolCalls: ToolCall[]): Map<string, ToolCall[]> {
+    const groups = new Map<string, ToolCall[]>();
+    for (const toolCall of toolCalls) {
+      const group = groups.get(toolCall.name);
+      if (group) {
+        group.push(toolCall);
+      } else {
+        groups.set(toolCall.name, [toolCall]);
+      }
+    }
+    return groups;
+  }
+
   // Ejecuta una lista de tool calls y añade los mensajes tool correspondientes
-  // (resultado o error serializado). Usada por el camino NO streaming; en
-  // streaming las tool calls van una a una con eventos start/end alrededor.
+  // (resultado o error serializado) al historial. Los lotes de 2+ tool calls
+  // del MISMO tipo se ejecutan en paralelo (Promise.all); los solitarios van
+  // en secuencia como antes. Los mensajes tool se agregan al historial en el
+  // orden original de las tool calls del grupo, aunque la ejecución sea
+  // paralela. Usada por el camino NO streaming; el camino streaming usa
+  // runStreamToolCalls (misma política de paralelismo + eventos start/end).
   private async runToolCalls(
     messages: Message[],
     toolCalls: ToolCall[],
     userId: string,
     toolCallsUsed: string[]
   ): Promise<void> {
-    for (const toolCall of toolCalls) {
-      await this.executeToolSafely(toolCall, userId, messages, toolCallsUsed);
+    const groups = this.groupToolCallsByType(toolCalls);
+
+    for (const [toolName, group] of groups) {
+      if (group.length === 1) {
+        // Tool call solitaria: ejecución secuencial (comportamiento previo).
+        const toolMessage = await this.executeToolCallToMessage(
+          group[0],
+          userId,
+          toolCallsUsed
+        );
+        messages.push(toolMessage);
+        continue;
+      }
+
+      // Lote de la misma tool: todas en paralelo. executeToolCallToMessage
+      // captura sus propios errores (mensaje tool con `error: ...`), así que
+      // Promise.all nunca rechaza y un fallo no cancela a las demás.
+      console.info(`[AgentLoop] Executing ${group.length} ${toolName} calls in parallel`);
+      const toolMessages = await Promise.all(
+        group.map((toolCall) => this.executeToolCallToMessage(toolCall, userId, toolCallsUsed))
+      );
+      // Orden de historial preservado: se agregan en el orden original.
+      messages.push(...toolMessages);
     }
   }
 
   // Ejecuta UNA tool call y añade su mensaje tool (resultado o error
-  // serializado). Único punto de ejecución de tools del loop: elimina la
-  // duplicación previa entre runToolCalls y executeToolCallForStream.
+  // serializado). Envoltorio del camino streaming para tool calls solitarias.
   private async executeToolSafely(
     toolCall: ToolCall,
     userId: string,
     messages: Message[],
     toolCallsUsed: string[]
   ): Promise<void> {
+    const toolMessage = await this.executeToolCallToMessage(toolCall, userId, toolCallsUsed);
+    messages.push(toolMessage);
+  }
+
+  // Camino streaming: ejecuta tool calls con eventos de progreso start/end
+  // alrededor de cada una, aplicando la MISMA política de paralelismo que
+  // runToolCalls (lotes de 2+ tool calls del mismo tipo en paralelo,
+  // solitarias en secuencia). En paralelo se emiten todos los `start` antes
+  // del lote y todos los `end` después; cada tool call emite sus propios
+  // eventos, compatibles con el contrato SSE.
+  private async *runStreamToolCalls(
+    toolCalls: ToolCall[],
+    userId: string,
+    messages: Message[],
+    toolCallsUsed: string[]
+  ): AsyncGenerator<LoopStreamEvent, void, unknown> {
+    const groups = this.groupToolCallsByType(toolCalls);
+
+    for (const [toolName, group] of groups) {
+      if (group.length === 1) {
+        // Tool call solitaria: secuencia start → ejecutar → end (como antes).
+        const [toolCall] = group;
+        yield { type: 'tool', name: toolCall.name, status: 'start', args: toolCall.arguments };
+        await this.executeToolSafely(toolCall, userId, messages, toolCallsUsed);
+        yield { type: 'tool', name: toolCall.name, status: 'end' };
+        continue;
+      }
+
+      // Lote de la misma tool: start de cada una, ejecución en paralelo,
+      // end de cada una. Los errores se capturan por tool call en
+      // executeToolCallToMessage, así que el lote completo siempre resuelve.
+      console.info(`[AgentLoop] Executing ${group.length} ${toolName} calls in parallel`);
+      for (const toolCall of group) {
+        yield { type: 'tool', name: toolCall.name, status: 'start', args: toolCall.arguments };
+      }
+      const toolMessages = await Promise.all(
+        group.map((toolCall) => this.executeToolCallToMessage(toolCall, userId, toolCallsUsed))
+      );
+      // Orden de historial preservado: se agregan en el orden original.
+      messages.push(...toolMessages);
+      for (const toolCall of group) {
+        yield { type: 'tool', name: toolCall.name, status: 'end' };
+      }
+    }
+  }
+
+  // Ejecuta UNA tool call y RETORNA su mensaje tool (resultado o error
+  // serializado) sin tocar el historial: la inserción en `messages` queda a
+  // cargo del llamador, necesario para preservar el orden cuando el lote se
+  // ejecuta en paralelo. Único punto de ejecución de tools del loop: elimina
+  // la duplicación previa entre runToolCalls y executeToolCallForStream.
+  private async executeToolCallToMessage(
+    toolCall: ToolCall,
+    userId: string,
+    toolCallsUsed: string[]
+  ): Promise<Message> {
     toolCallsUsed.push(toolCall.name);
 
     try {
       const result = await this.executeToolCall(toolCall, userId);
-      messages.push({
+      return {
         role: 'tool',
         toolCallId: toolCall.id,
         name: toolCall.name,
         content: JSON.stringify(result),
-      });
+      };
     } catch (error) {
-      messages.push({
+      // Error aislado por tool call: se convierte en mensaje tool con
+      // `error: ...` y las demás tool calls del lote continúan.
+      return {
         role: 'tool',
         toolCallId: toolCall.id,
         name: toolCall.name,
         content: JSON.stringify({
           error: error instanceof Error ? error.message : String(error),
         }),
-      });
+      };
     }
   }
 

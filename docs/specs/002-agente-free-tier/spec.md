@@ -22,7 +22,7 @@ Como usuario quiero que el agente me responda aunque un proveedor esté caído o
 
 **Criterios:**
 - [ ] El `ModelRouter` usa `AGENT_PRIMARY` y prueba `AGENT_FALLBACKS` en orden **solo ante error, timeout o 429**; en éxito no rota de proveedor.
-- [ ] Cada llamada al LLM tiene timeout propio (`AGENT_REQUEST_TIMEOUT_MS`, default 15000) con `AbortController`; el timeout total de la petición sigue en `AGENT_TIMEOUT_MS` (default 30000).
+- [ ] Cada llamada al LLM tiene timeout propio (`AGENT_REQUEST_TIMEOUT_MS`, default 30000) con `AbortController`; el timeout total de la petición sigue en `AGENT_TIMEOUT_MS` (default 120000). Nota: los valores originales (15s/30s) se aumentaron para soportar operaciones complejas con múltiples tool calls encadenadas (crear proyecto + asignar miembros + crear tareas + asignar tareas).
 - [ ] Un 429/5xx pone al proveedor en cooldown hasta el `Retry-After` recibido o `AGENT_COOLDOWN_MS` (default 60000); no se le vuelve a llamar antes de ese momento.
 - [ ] Si el primario falla, el usuario recibe la respuesta del fallback sin error visible y la respuesta incluye `provider` y `model` realmente usados.
 - [ ] Si el proveedor falla a mitad del loop de tools, el loop se reinicia desde el último mensaje de usuario con el siguiente proveedor (máximo 2 reinicios), descartando tool calls parciales para no mezclar formatos entre SDKs.
@@ -49,10 +49,10 @@ Como usuario quiero que el agente mantenga el hilo entre mensajes para no repeti
 Como usuario quiero ver la respuesta mientras se genera para percibir el agente como rápido aunque el proveedor tarde.
 
 **Criterios:**
-- [ ] `POST /api/agent/chat/stream` responde `text/event-stream` con eventos: `meta` (`sessionId`, `provider`, `model`), `token` (delta de texto), `tool` (`name`, `status`), `done` (`reply`, `provider`, `toolCallsUsed`, `mode`) y `error`.
+- [ ] `POST /api/agent/chat/stream` responde `text/event-stream` con eventos: `meta` (`sessionId`, `provider`, `model`), `token` (delta de texto), `tool` (`name`, `status`, `args?` — argumentos contextuales para labels específicos), `done` (`reply`, `provider`, `toolCallsUsed`, `mode`) y `error`.
 - [ ] El primer evento `token` llega en menos de 2 s en condiciones normales (p50 local) para una pregunta conversacional.
 - [ ] `LLMProvider` expone `chatStream()`; Google y los proveedores OpenAI-compatible lo implementan. Si un proveedor no lo soporta, se usa `chat()` y se emite la respuesta completa en un solo `token`.
-- [ ] El frontend usa `fetch` + `ReadableStream` (no axios) y renderiza los tokens progresivamente; en eventos `tool` muestra "consultando tus proyectos…" o similar.
+- [ ] El frontend usa `fetch` + `ReadableStream` (no axios) y renderiza los tokens progresivamente; en eventos `tool` muestra un timeline de progreso con labels contextuales (ej: "Creando proyecto 'Sitio Web'...") y estados visuales (running/done/error).
 - [ ] Si el stream falla antes del primer token, el frontend reintenta una vez con `POST /api/agent/chat`.
 - [ ] `POST /api/agent/chat` sigue existiendo y devuelve el mismo contrato que hoy, para compatibilidad.
 
@@ -114,9 +114,12 @@ AGENT_MODEL_OPENROUTER=meta-llama/llama-3.3-70b-instruct:free
 
 # Default real: 5. El usuario acordó mantener 5 para permitir loops más
 # largos en operaciones complejas (excepción acordada en la auditoría).
+# Default real: 5. El usuario acordó mantener 5 para permitir loops más
+# largos en operaciones complejas (excepción acordada en la auditoría).
 AGENT_MAX_ITERATIONS=5
-AGENT_REQUEST_TIMEOUT_MS=15000
-AGENT_TIMEOUT_MS=30000
+# Timeouts aumentados para soportar operaciones complejas (crear proyecto + asignar miembros + crear tareas + asignar tareas)
+AGENT_REQUEST_TIMEOUT_MS=30000
+AGENT_TIMEOUT_MS=120000
 AGENT_COOLDOWN_MS=60000
 
 AGENT_DAILY_LIMIT_PER_USER=40

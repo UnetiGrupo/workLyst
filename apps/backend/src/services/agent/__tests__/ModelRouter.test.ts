@@ -149,7 +149,10 @@ async function runTests(): Promise<void> {
       thrown instanceof Error && thrown.message === 'Todos los proveedores de IA fallaron',
       `mensaje inesperado: ${thrown instanceof Error ? thrown.message : String(thrown)}`
     );
-    assert(primary.attempts === 1 && fallback.attempts === 1, 'cada proveedor debió intentarse una sola vez');
+    // Tras fallar todos, el router reintenta el primario tras 5s: el primario
+    // se intenta 2 veces (intento inicial + retry) y el fallback 1 vez.
+    assert(primary.attempts === 2, `el primario debió intentarse 2 veces (intento + retry), intentos: ${primary.attempts}`);
+    assert(fallback.attempts === 1, `el fallback debió intentarse una sola vez, intentos: ${fallback.attempts}`);
   });
 
   await test('sin proveedores registrados: lanza NoProvidersAvailableError (degradación a modo básico)', async () => {

@@ -7,6 +7,16 @@ import { classifyProviderError, isAbortError } from './providerErrors';
 // Callback opcional para registrar el consumo de tokens de cada llamada exitosa.
 export type UsageCallback = (usage: TokenUsage) => void;
 
+// Extrae el HTTP status de un error vía duck-typing (mismo criterio que
+// providerErrors: openai expone `status`, @google/genai expone `code`).
+// Solo para logging diagnóstico; la clasificación oficial vive en classifyProviderError.
+function readErrorStatusCode(error: unknown): number | undefined {
+  const meta = error as { status?: unknown; code?: unknown };
+  if (typeof meta?.status === 'number') return meta.status;
+  if (typeof meta?.code === 'number') return meta.code;
+  return undefined;
+}
+
 // Callback que informa del proveedor/modelo realmente seleccionado en un stream.
 // Se dispara justo antes del primer evento emitido (nunca después).
 export type StreamSelectedCallback = (provider: LLMProvider, model: string) => void;
@@ -55,6 +65,8 @@ export class ModelRouter {
   private providers = new Map<string, LLMProvider>();
   private order: string[] = []; // [primario, ...fallbacks]
   private cooldowns = new Map<string, number>(); // nombre -> timestamp ms hasta el que está en cooldown
+  private failureCounters = new Map<string, number>(); // nombre -> fallos consecutivos
+  private circuitOpenUntil = new Map<string, number>(); // nombre -> timestamp hasta circuito abierto
   private requestTimeoutMs: number;
   private cooldownMs: number;
 
@@ -67,7 +79,7 @@ export class ModelRouter {
     cooldownMs?: number;
   }) {
     this.requestTimeoutMs =
-      options?.requestTimeoutMs ?? Number(process.env.AGENT_REQUEST_TIMEOUT_MS || 15000);
+      options?.requestTimeoutMs ?? Number(process.env.AGENT_REQUEST_TIMEOUT_MS || 30000);
     this.cooldownMs = options?.cooldownMs ?? Number(process.env.AGENT_COOLDOWN_MS || 60000);
 
     if (options?.providers) {
@@ -123,6 +135,31 @@ export class ModelRouter {
     return this.order.filter((name) => this.providers.has(name));
   }
 
+  // Returns the names of providers that are available, in cooldown and with
+  // an open circuit. Read-only: used by the agent health check to diagnose
+  // provider issues without making any real LLM request.
+  getProvidersWithCooldown(): {
+    available: string[];
+    inCooldown: string[];
+    circuitOpen: string[];
+    failureCounts: Record<string, number>;
+  } {
+    const now = Date.now();
+    const allNames = this.getProviderNames();
+
+    const available = allNames.filter((name) => !this.isInCooldown(name, now) && !this.isCircuitOpen(name));
+    const inCooldown = allNames.filter((name) => this.isInCooldown(name, now));
+    const circuitOpen = allNames.filter((name) => this.isCircuitOpen(name));
+
+    // Convert the Map into a plain object for JSON serialization.
+    const failureCounts: Record<string, number> = {};
+    for (const [name, count] of this.failureCounters.entries()) {
+      failureCounts[name] = count;
+    }
+
+    return { available, inCooldown, circuitOpen, failureCounts };
+  }
+
   // Marca un proveedor en cooldown hasta el instante indicado (ms absolutos).
   setCooldownUntil(providerName: string, untilMs: number): void {
     this.cooldowns.set(providerName, untilMs);
@@ -145,6 +182,7 @@ export class ModelRouter {
 
     const attempted: string[] = [];
     let lastError: unknown;
+    const startTime = Date.now();
 
     for (const name of this.buildAttemptOrder(options)) {
       const provider = this.providers.get(name)!;
@@ -165,23 +203,99 @@ export class ModelRouter {
           }
         }
 
-        // Éxito: se limpia cualquier cooldown previo del proveedor.
+        // Éxito: se limpia cualquier cooldown previo del proveedor y el
+        // contador de fallos consecutivos (circuito cerrado de nuevo).
         this.cooldowns.delete(name);
+        this.failureCounters.delete(name);
+        const totalElapsed = Date.now() - startTime;
+        console.info(`[ModelRouter] Provider "${name}" succeeded after ${totalElapsed}ms`);
 
         return { response, provider, model: provider.model ?? name };
       } catch (error) {
         lastError = error;
 
+        // Incrementar contador de fallos consecutivos y abrir circuito si supera el umbral.
+        const currentCount = (this.failureCounters.get(name) ?? 0) + 1;
+        this.failureCounters.set(name, currentCount);
+        this.openCircuitIfNecessary(name);
+        console.warn(`[ModelRouter] Provider "${name}" failed (consecutive: ${currentCount})`);
+
+        // Detailed failure logging for provider diagnostics.
+        const errorType = classifyProviderError(error);
+        const elapsedMs = Date.now() - startTime;
+        console.warn(`[ModelRouter] Provider "${name}" failed after ${elapsedMs}ms:`, {
+          errorType: errorType.rateLimited ? 'rate_limited' : errorType.serverError ? 'server_error' : 'other',
+          statusCode: readErrorStatusCode(error),
+          message: error instanceof Error ? error.message : String(error),
+          isRetryAfter: errorType.retryAfterMs !== undefined,
+        });
+
         // Cancelación externa (usuario/deadline global): no se prueban más fallbacks.
         if (signal?.aborted) {
+          console.error(`[ModelRouter] Request cancelled by client/deadline`);
           throw error instanceof Error ? error : new Error(String(error));
         }
 
         const info = classifyProviderError(error);
         if (info.rateLimited || info.serverError) {
-          this.startCooldown(name, info);
+          const cooldownUntil = this.startCooldown(name, info);
+          console.info(
+            `[ModelRouter] Provider "${name}" in cooldown until ${new Date(cooldownUntil).toISOString()} (${info.retryAfterMs ?? this.cooldownMs}ms)`
+          );
         }
         // Otros errores (timeout, red, aborto por timeout propio) solo pasan al fallback.
+      }
+    }
+
+    // Reintento con el primario después de 5s (si no está en cooldown): da una
+    // segunda oportunidad al proveedor preferente cuando todos fallaron, por
+    // ejemplo ante un rate limit momentáneo.
+    const primaryName = this.order[0];
+    if (
+      primaryName &&
+      this.providers.has(primaryName) &&
+      !this.isInCooldown(primaryName, Date.now()) &&
+      !this.isCircuitOpen(primaryName)
+    ) {
+      console.info(`[ModelRouter] All providers failed. Retrying primary "${primaryName}" after 5s delay...`);
+
+      // Esperar 5s antes de reintentar (dar tiempo a que pase un rate limit momentáneo)
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+
+      // Verificar que no se canceló durante la espera
+      if (signal?.aborted) {
+        console.error(`[ModelRouter] Request cancelled during retry delay`);
+        throw lastError instanceof Error ? lastError : new Error(String(lastError));
+      }
+
+      const primaryProvider = this.providers.get(primaryName)!;
+      attempted.push(primaryName);
+      try {
+        const response = await this.callWithTimeout(primaryProvider, messages, tools, signal);
+
+        if (response.finishReason === 'error') {
+          throw new Error(`El proveedor ${primaryName} no devolvió respuesta en retry`);
+        }
+
+        if (response.usage && onUsage) {
+          try {
+            onUsage(response.usage);
+          } catch {
+            // El callback de usage nunca rompe la llamada.
+          }
+        }
+
+        // Éxito en retry: limpiar cooldown y contador de fallos
+        this.cooldowns.delete(primaryName);
+        this.failureCounters.delete(primaryName);
+
+        const totalElapsed = Date.now() - startTime;
+        console.info(`[ModelRouter] Retry succeeded with primary "${primaryName}" after ${totalElapsed}ms`);
+
+        return { response, provider: primaryProvider, model: primaryProvider.model ?? primaryName };
+      } catch (retryError) {
+        lastError = retryError;
+        console.error(`[ModelRouter] Retry with primary "${primaryName}" also failed`);
       }
     }
 
@@ -215,6 +329,7 @@ export class ModelRouter {
 
     const attempted: string[] = [];
     let lastError: unknown;
+    const startTime = Date.now();
 
     for (const name of this.buildAttemptOrder(options)) {
       const provider = this.providers.get(name)!;
@@ -225,8 +340,12 @@ export class ModelRouter {
       const select = (): void => {
         if (selected) return;
         selected = true;
-        // Éxito: se limpia cualquier cooldown previo del proveedor.
+        // Éxito: se limpia cualquier cooldown previo del proveedor y el
+        // contador de fallos consecutivos (circuito cerrado de nuevo).
         this.cooldowns.delete(name);
+        this.failureCounters.delete(name);
+        const totalElapsed = Date.now() - startTime;
+        console.info(`[ModelRouter] Stream provider "${name}" succeeded after ${totalElapsed}ms`);
         onSelected?.(provider, provider.model ?? name);
       };
 
@@ -262,24 +381,118 @@ export class ModelRouter {
       } catch (error) {
         attempt.dispose();
 
+        // Incrementar contador de fallos consecutivos y abrir circuito si supera el umbral.
+        const currentCount = (this.failureCounters.get(name) ?? 0) + 1;
+        this.failureCounters.set(name, currentCount);
+        this.openCircuitIfNecessary(name);
+        console.warn(`[ModelRouter] Stream provider "${name}" failed (consecutive: ${currentCount})`);
+
+        // Detailed failure logging for stream provider diagnostics.
+        const errorType = classifyProviderError(error);
+        const elapsedMs = Date.now() - startTime;
+        console.warn(`[ModelRouter] Stream provider "${name}" failed after ${elapsedMs}ms:`, {
+          errorType: errorType.rateLimited ? 'rate_limited' : errorType.serverError ? 'server_error' : 'other',
+          statusCode: readErrorStatusCode(error),
+          message: error instanceof Error ? error.message : String(error),
+        });
+
         // Cancelación externa (usuario/deadline global): no se prueban más fallbacks.
         if (signal?.aborted) {
+          console.error(`[ModelRouter] Stream request cancelled by client/deadline`);
           throw error instanceof Error ? error : new Error(String(error));
         }
         // Si ya se seleccionó el proveedor (se emitieron eventos), el contenido
         // parcial llegó al cliente: no hay fallback limpio, se propaga el error.
         if (selected) {
+          console.error(`[ModelRouter] Stream failed after provider selected (partial content sent to client)`);
           throw error instanceof Error ? error : new Error(String(error));
         }
 
         lastError = error;
         const info = classifyProviderError(error);
         if (info.rateLimited || info.serverError) {
-          this.startCooldown(name, info);
+          const cooldownUntil = this.startCooldown(name, info);
+          console.info(
+            `[ModelRouter] Stream provider "${name}" in cooldown until ${new Date(cooldownUntil).toISOString()} (${info.retryAfterMs ?? this.cooldownMs}ms)`
+          );
         }
         // Otros errores (timeout, red, stream vacío) pasan al siguiente proveedor.
       } finally {
         attempt.dispose();
+      }
+    }
+
+    // Reintento con el primario después de 5s (misma estrategia que chat()):
+    // da una segunda oportunidad al proveedor preferente cuando todos fallaron,
+    // por ejemplo ante un rate limit momentáneo. Se omite si el primario está
+    // en cooldown o con el circuito abierto.
+    const primaryName = this.order[0];
+    if (
+      primaryName &&
+      this.providers.has(primaryName) &&
+      !this.isInCooldown(primaryName, Date.now()) &&
+      !this.isCircuitOpen(primaryName)
+    ) {
+      console.info(`[ModelRouter] All providers failed on stream. Retrying primary "${primaryName}" after 5s delay...`);
+
+      // Esperar 5s antes de reintentar (dar tiempo a que pase un rate limit momentáneo)
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+
+      // Verificar que no se canceló durante la espera
+      if (signal?.aborted) {
+        console.error(`[ModelRouter] Stream request cancelled during retry delay`);
+        throw lastError instanceof Error ? lastError : new Error(String(lastError));
+      }
+
+      const primaryProvider = this.providers.get(primaryName)!;
+      attempted.push(primaryName);
+
+      const retryAttempt = this.createStreamAttempt(signal);
+      let retrySelected = false;
+      const retrySelect = (): void => {
+        if (retrySelected) return;
+        retrySelected = true;
+        // Éxito en retry: se limpia cualquier cooldown previo del proveedor y el
+        // contador de fallos consecutivos (circuito cerrado de nuevo).
+        this.cooldowns.delete(primaryName);
+        this.failureCounters.delete(primaryName);
+        const totalElapsed = Date.now() - startTime;
+        console.info(`[ModelRouter] Stream retry succeeded with primary "${primaryName}" after ${totalElapsed}ms`);
+        onSelected?.(primaryProvider, primaryProvider.model ?? primaryName);
+      };
+
+      try {
+        if (typeof primaryProvider.chatStream === 'function') {
+          yield* this.streamFromProvider(primaryProvider, messages, tools, retryAttempt.controller, retrySelect, onUsage);
+          return;
+        }
+
+        // Sin chatStream: chat() completo emitido como un solo token + done.
+        const response = await this.callWithTimeout(primaryProvider, messages, tools, signal);
+        if (response.finishReason === 'error') {
+          throw new Error(`El proveedor ${primaryName} no devolvió respuesta en retry`);
+        }
+        if (response.usage && onUsage) {
+          try {
+            onUsage(response.usage);
+          } catch {
+            // El callback de usage nunca rompe la llamada.
+          }
+        }
+        retrySelect();
+        if (response.content) {
+          yield { type: 'token', delta: response.content };
+        }
+        if (response.toolCalls && response.toolCalls.length > 0) {
+          yield { type: 'tool_calls', calls: response.toolCalls };
+        }
+        yield { type: 'done', ...(response.usage && { usage: response.usage }) };
+        return;
+      } catch (retryError) {
+        lastError = retryError;
+        console.error(`[ModelRouter] Stream retry with primary "${primaryName}" also failed`);
+      } finally {
+        retryAttempt.dispose();
       }
     }
 
@@ -351,13 +564,29 @@ export class ModelRouter {
   }
 
   // Orden de intentos: preferred (si corresponde), luego primario, luego fallbacks.
-  // Se saltan los proveedores en cooldown o excluidos explícitamente.
+  // Se saltan los proveedores en cooldown, con circuito abierto o excluidos explícitamente.
   private buildAttemptOrder(options?: RouterChatOptions): string[] {
     const excluded = new Set(options?.exclude ?? []);
     const now = Date.now();
     const available = this.order.filter(
-      (name) => this.providers.has(name) && !excluded.has(name) && !this.isInCooldown(name, now)
+      (name) =>
+        this.providers.has(name) &&
+        !excluded.has(name) &&
+        !this.isInCooldown(name, now) &&
+        !this.isCircuitOpen(name) // excluir circuitos abiertos
     );
+
+    // Log providers currently in cooldown for diagnostics.
+    const inCooldown = this.order.filter((name) => this.isInCooldown(name, now));
+    if (inCooldown.length > 0) {
+      console.info(`[ModelRouter] Providers in cooldown: ${inCooldown.join(', ')}`);
+    }
+
+    // Log providers with open circuit for diagnostics.
+    const circuitsOpen = this.order.filter((name) => this.isCircuitOpen(name));
+    if (circuitsOpen.length > 0) {
+      console.info(`[ModelRouter] Providers with circuit open: ${circuitsOpen.join(', ')}`);
+    }
 
     const ordered: string[] = [];
     if (options?.preferred && available.includes(options.preferred)) {
@@ -366,6 +595,11 @@ export class ModelRouter {
     for (const name of available) {
       if (!ordered.includes(name)) ordered.push(name);
     }
+
+    if (ordered.length > 0) {
+      console.debug(`[ModelRouter] Attempt order: ${ordered.join(' → ')}`);
+    }
+
     return ordered;
   }
 
@@ -374,13 +608,43 @@ export class ModelRouter {
     return until !== undefined && now < until;
   }
 
+  // Verifica si el circuito de un proveedor está abierto (3+ fallos consecutivos).
+  // Si está abierto, retorna true y NO se debe intentar ese proveedor.
+  private isCircuitOpen(name: string): boolean {
+    const until = this.circuitOpenUntil.get(name);
+    if (until === undefined) return false;
+    const now = Date.now();
+    if (now >= until) {
+      // Circuito expiró: resetear contador y permitir reintentos
+      this.circuitOpenUntil.delete(name);
+      this.failureCounters.delete(name);
+      return false;
+    }
+    return true;
+  }
+
+  // Abre el circuito de un proveedor por 5min (300000ms) si tiene 3+ fallos consecutivos.
+  private openCircuitIfNecessary(name: string): void {
+    const failures = this.failureCounters.get(name) ?? 0;
+    if (failures >= 3 && !this.isCircuitOpen(name)) {
+      const circuitUntil = Date.now() + 300000; // 5min
+      this.circuitOpenUntil.set(name, circuitUntil);
+      console.warn(
+        `[ModelRouter] Circuit OPEN for provider "${name}" until ${new Date(circuitUntil).toISOString()} (${failures} consecutive failures)`
+      );
+    }
+  }
+
   // Activa el cooldown del proveedor: Retry-After si está disponible, si no AGENT_COOLDOWN_MS.
+  // Retorna el timestamp (ms) hasta el que el proveedor está en cooldown.
   private startCooldown(
     name: string,
     info: ReturnType<typeof classifyProviderError>
-  ): void {
+  ): number {
     const ms = info.retryAfterMs !== undefined && info.retryAfterMs > 0 ? info.retryAfterMs : this.cooldownMs;
-    this.cooldowns.set(name, Date.now() + ms);
+    const cooldownUntil = Date.now() + ms;
+    this.cooldowns.set(name, cooldownUntil);
+    return cooldownUntil;
   }
 
   // Ejecuta una llamada al provider con timeout propio vía AbortController.
