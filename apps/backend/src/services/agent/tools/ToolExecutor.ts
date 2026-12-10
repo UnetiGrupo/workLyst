@@ -15,6 +15,16 @@ import {
   obtenerTodosLosUsuarios,
 } from '../../../models/userModel';
 import { buscarRolPorNombre } from '../../../models/roleModel';
+import {
+  crearGrupo,
+  obtenerGrupoPorId,
+  obtenerGruposUsuario,
+  actualizarGrupo,
+  eliminarGrupoLogico,
+  agregarMiembro as agregarMiembroGrupo,
+  eliminarMiembro as eliminarMiembroGrupo,
+  obtenerMiembrosGrupo,
+} from '../../../models/groupModel';
 import { ToolCache } from './ToolCache';
 
 // Argumentos de la tool create_project
@@ -22,6 +32,16 @@ interface CreateProjectArgs {
   name: string;
   description?: string;
   memberIds?: string[];
+  groupId?: string;
+  groupName?: string;
+}
+
+// Argumentos de la tool create_group
+interface CreateGroupArgs {
+  name: string;
+  description?: string;
+  memberIds?: string[];
+  memberNames?: string[];
 }
 
 // Ejecuta las tool calls que el LLM solicita, en nombre del usuario autenticado.
@@ -106,6 +126,49 @@ export class ToolExecutor {
         return await this.addProjectMember(userId, args as {
           projectId: string;
           userId: string;
+        });
+
+      // Gestión de grupos
+      case 'list_groups':
+        return await this.listGroups(userId);
+
+      case 'create_group':
+        return await this.createGroup(userId, args as CreateGroupArgs);
+
+      case 'update_group':
+        return await this.updateGroup(userId, args as {
+          groupId?: string;
+          groupName?: string;
+          name?: string;
+          description?: string;
+        });
+
+      case 'delete_group':
+        return await this.deleteGroup(userId, args as {
+          groupId?: string;
+          groupName?: string;
+        });
+
+      case 'add_group_members':
+        return await this.addGroupMembers(userId, args as {
+          groupId?: string;
+          groupName?: string;
+          userIds?: string[];
+          userNames?: string[];
+        });
+
+      case 'remove_group_member':
+        return await this.removeGroupMember(userId, args as {
+          groupId?: string;
+          groupName?: string;
+          userId?: string;
+          userName?: string;
+        });
+
+      case 'list_group_members':
+        return await this.listGroupMembers(userId, args as {
+          groupId?: string;
+          groupName?: string;
         });
 
       default:
@@ -207,6 +270,27 @@ export class ToolExecutor {
       };
     }
 
+    // Si se proporcionó groupName, resolver a groupId.
+    let resolvedGroupId: string | null = null;
+    if (args.groupName && !args.groupId) {
+      const groupResolution = await this.resolveGroupByName(userId, args.groupName);
+      if (!groupResolution.ok) {
+        return groupResolution.error;
+      }
+      resolvedGroupId = groupResolution.groupId;
+    } else if (args.groupId) {
+      // Validar que el usuario tenga acceso al grupo especificado
+      const userGroups = await this.cache.getGroups(userId);
+      const hasAccess = userGroups.some((g: any) => g.id === args.groupId);
+      if (!hasAccess) {
+        return {
+          error: 'access_denied',
+          message: `No tienes acceso al grupo con ID "${args.groupId}"`,
+        };
+      }
+      resolvedGroupId = args.groupId;
+    }
+
     // Obtener el rol "owner" para registrar al usuario como miembro del proyecto
     const ownerRole = await buscarRolPorNombre('owner');
     if (!ownerRole) {
@@ -219,6 +303,7 @@ export class ToolExecutor {
         name,
         description: args.description || '',
         owner_id: userId,
+        group_id: resolvedGroupId,
       },
       ownerRole.id
     );
@@ -250,9 +335,38 @@ export class ToolExecutor {
       }
     }
 
+    // Si se vinculó a un grupo, agregar a todos los integrantes del grupo
+    // como miembros del proyecto (excepto el owner que ya está agregado).
+    let groupMembersAdded = 0;
+    if (resolvedGroupId) {
+      const memberRole = await buscarRolPorNombre('member');
+      if (memberRole) {
+        const groupMembers = await this.cache.getGroupMembers(resolvedGroupId);
+        for (const member of groupMembers) {
+          if (member.id !== userId) {
+            // No agregar si ya se agregó via memberIds
+            const alreadyAdded = addedMembers.some((m) => m.id === member.id);
+            if (!alreadyAdded) {
+              try {
+                await agregarMiembro(project.id, member.id, memberRole.id);
+                addedMembers.push({ id: member.id, name: member.name || member.usuario });
+                groupMembersAdded++;
+              } catch (error) {
+                console.error(`Error al agregar miembro de grupo ${member.id}:`, error);
+              }
+            }
+          }
+        }
+      }
+    }
+
     // La lista de proyectos del usuario cambió: invalida el caché para que la
     // próxima consulta (y el chequeo de duplicados) vean los datos nuevos.
     this.cache.invalidate(userId);
+
+    const groupNameInfo = resolvedGroupId
+      ? ` (vinculado al grupo)`
+      : '';
 
     return {
       success: true,
@@ -261,9 +375,11 @@ export class ToolExecutor {
         name: project.name,
         description: project.description,
         status: project.status,
+        group_id: resolvedGroupId,
       },
       addedMembers: addedMembers.length > 0 ? addedMembers : undefined,
-      message: `Proyecto "${project.name}" creado exitosamente${
+      groupMembersAdded: groupMembersAdded > 0 ? groupMembersAdded : undefined,
+      message: `Proyecto "${project.name}" creado exitosamente${groupNameInfo}${
         addedMembers.length > 0
           ? ` con ${addedMembers.length} miembro${addedMembers.length > 1 ? 's' : ''} adicional${addedMembers.length > 1 ? 'es' : ''}`
           : ''
@@ -799,5 +915,418 @@ export class ToolExecutor {
       }
       throw error;
     }
+  }
+
+  // ─────────────────────────────────────────────────────────────────────
+  // Gestión de grupos
+  // ─────────────────────────────────────────────────────────────────────
+
+  // Lista los grupos del usuario (owner o miembro), enriquecidos con conteo
+  // de miembros y proyectos vinculados.
+  private async listGroups(userId: string) {
+    const groups = await this.cache.getGroups(userId);
+
+    return groups.map((g: any) => ({
+      id: g.id,
+      name: g.name,
+      description: g.description,
+      owner_name: g.owner_name,
+      status: g.status_name,
+      created_at: g.created_at,
+      total_miembros: g.total_miembros ?? 0,
+      total_proyectos: g.total_proyectos ?? 0,
+    }));
+  }
+
+  // Crea un grupo para el usuario autenticado, opcionalmente con miembros
+  // iniciales resueltos por nombre o por ID.
+  private async createGroup(userId: string, args: CreateGroupArgs) {
+    const name = args.name?.trim();
+    if (!name) {
+      return {
+        error: 'missing_name',
+        message: 'El nombre del grupo es obligatorio',
+      };
+    }
+
+    // Resolver nombres a IDs si se proporcionaron memberNames.
+    const resolvedMemberIds: string[] = [...(args.memberIds || [])];
+    const nameResolutionErrors: string[] = [];
+
+    if (args.memberNames && args.memberNames.length > 0) {
+      for (const memberName of args.memberNames) {
+        const resolution = await this.resolveAssigneeByName(userId, memberName);
+        if (resolution.ok) {
+          if (!resolvedMemberIds.includes(resolution.userId)) {
+            resolvedMemberIds.push(resolution.userId);
+          }
+        } else {
+          nameResolutionErrors.push(memberName);
+        }
+      }
+    }
+
+    // Crear el grupo
+    const group = await crearGrupo({
+      name,
+      description: args.description,
+      owner_id: userId,
+      members: resolvedMemberIds,
+    });
+
+    // Invalidar caché de grupos del usuario
+    this.cache.invalidate(userId);
+
+    // Resolver miembros agregados para la respuesta
+    const addedMembers: Array<{ id: string; name: string }> = [];
+    if (resolvedMemberIds.length > 0) {
+      for (const memberId of resolvedMemberIds) {
+        if (memberId !== userId) {
+          const user = await buscarUsuarioPorId(memberId);
+          if (user) {
+            addedMembers.push({ id: user.id, name: user.usuario });
+          }
+        }
+      }
+    }
+
+    return {
+      success: true,
+      group: {
+        id: group.id,
+        name: group.name,
+        description: group.description,
+      },
+      addedMembers: addedMembers.length > 0 ? addedMembers : undefined,
+      nameResolutionErrors: nameResolutionErrors.length > 0 ? nameResolutionErrors : undefined,
+      message: `Grupo "${group.name}" creado exitosamente${
+        addedMembers.length > 0
+          ? ` con ${addedMembers.length} miembro${addedMembers.length > 1 ? 's' : ''} adicional${addedMembers.length > 1 ? 'es' : ''}`
+          : ''
+      }${
+        nameResolutionErrors.length > 0
+          ? `. No se pudieron resolver: ${nameResolutionErrors.join(', ')}`
+          : ''
+      }`,
+    };
+  }
+
+  // Actualiza un grupo existente (nombre/descripción). Valida que el usuario
+  // sea el owner del grupo.
+  private async updateGroup(
+    userId: string,
+    args: { groupId?: string; groupName?: string; name?: string; description?: string }
+  ) {
+    // Resolver groupId si viene groupName
+    let groupId = args.groupId;
+    if (!groupId && args.groupName) {
+      const resolution = await this.resolveGroupByName(userId, args.groupName);
+      if (!resolution.ok) {
+        return resolution.error;
+      }
+      groupId = resolution.groupId;
+    }
+
+    if (!groupId) {
+      return {
+        error: 'missing_group',
+        message: 'Falta el grupo: indica groupId o groupName',
+      };
+    }
+
+    // Validar que el usuario sea owner del grupo
+    const group = await obtenerGrupoPorId(groupId);
+    if (!group) {
+      return { error: 'not_found', message: 'Grupo no encontrado' };
+    }
+    if (group.owner_id !== userId) {
+      return { error: 'access_denied', message: 'Solo el owner del grupo puede editarlo' };
+    }
+
+    await actualizarGrupo(groupId, { name: args.name, description: args.description });
+
+    // Invalidar caché
+    this.cache.invalidate(userId);
+
+    // Devolver grupo actualizado
+    const updated = await obtenerGrupoPorId(groupId);
+    return {
+      success: true,
+      group: {
+        id: updated!.id,
+        name: updated!.name,
+        description: updated!.description,
+      },
+      message: `Grupo "${updated!.name}" actualizado exitosamente`,
+    };
+  }
+
+  // Elimina un grupo (eliminación lógica). Valida que el usuario sea el owner.
+  private async deleteGroup(
+    userId: string,
+    args: { groupId?: string; groupName?: string }
+  ) {
+    let groupId = args.groupId;
+    if (!groupId && args.groupName) {
+      const resolution = await this.resolveGroupByName(userId, args.groupName);
+      if (!resolution.ok) {
+        return resolution.error;
+      }
+      groupId = resolution.groupId;
+    }
+
+    if (!groupId) {
+      return {
+        error: 'missing_group',
+        message: 'Falta el grupo: indica groupId o groupName',
+      };
+    }
+
+    const group = await obtenerGrupoPorId(groupId);
+    if (!group) {
+      return { error: 'not_found', message: 'Grupo no encontrado' };
+    }
+    if (group.owner_id !== userId) {
+      return { error: 'access_denied', message: 'Solo el owner del grupo puede eliminarlo' };
+    }
+
+    await eliminarGrupoLogico(groupId);
+
+    // Invalidar caché
+    this.cache.invalidate(userId);
+
+    return {
+      success: true,
+      message: `Grupo "${group.name}" eliminado exitosamente`,
+    };
+  }
+
+  // Agrega miembros a un grupo existente. Acepta userIds y/o userNames; los
+  // nombres se resuelven a IDs automáticamente. Valida que el usuario sea owner.
+  private async addGroupMembers(
+    userId: string,
+    args: { groupId?: string; groupName?: string; userIds?: string[]; userNames?: string[] }
+  ) {
+    let groupId = args.groupId;
+    if (!groupId && args.groupName) {
+      const resolution = await this.resolveGroupByName(userId, args.groupName);
+      if (!resolution.ok) {
+        return resolution.error;
+      }
+      groupId = resolution.groupId;
+    }
+
+    if (!groupId) {
+      return {
+        error: 'missing_group',
+        message: 'Falta el grupo: indica groupId o groupName',
+      };
+    }
+
+    const group = await obtenerGrupoPorId(groupId);
+    if (!group) {
+      return { error: 'not_found', message: 'Grupo no encontrado' };
+    }
+    if (group.owner_id !== userId) {
+      return { error: 'access_denied', message: 'Solo el owner del grupo puede agregar miembros' };
+    }
+
+    // Resolver nombres a IDs
+    const resolvedUserIds: string[] = [...(args.userIds || [])];
+    const nameResolutionErrors: string[] = [];
+
+    if (args.userNames && args.userNames.length > 0) {
+      for (const userName of args.userNames) {
+        const resolution = await this.resolveAssigneeByName(userId, userName);
+        if (resolution.ok) {
+          if (!resolvedUserIds.includes(resolution.userId)) {
+            resolvedUserIds.push(resolution.userId);
+          }
+        } else {
+          nameResolutionErrors.push(userName);
+        }
+      }
+    }
+
+    // Agregar miembros
+    const addedMembers: Array<{ id: string; name: string }> = [];
+    for (const memberId of resolvedUserIds) {
+      const user = await buscarUsuarioPorId(memberId);
+      if (user) {
+        try {
+          await agregarMiembroGrupo(groupId, memberId);
+          addedMembers.push({ id: user.id, name: user.usuario });
+        } catch (error) {
+          // Si ya es miembro o falla, continuar con el siguiente
+          console.error(`Error al agregar miembro ${memberId} al grupo:`, error);
+        }
+      }
+    }
+
+    // Invalidar caché
+    this.cache.invalidate(userId);
+
+    return {
+      success: true,
+      addedMembers: addedMembers.length > 0 ? addedMembers : undefined,
+      nameResolutionErrors: nameResolutionErrors.length > 0 ? nameResolutionErrors : undefined,
+      message: `${addedMembers.length} miembro${addedMembers.length !== 1 ? 's' : ''} agregado${addedMembers.length !== 1 ? 's' : ''} al grupo "${group.name}"${
+        nameResolutionErrors.length > 0
+          ? `. No se pudieron resolver: ${nameResolutionErrors.join(', ')}`
+          : ''
+      }`,
+    };
+  }
+
+  // Elimina un miembro de un grupo. Valida ownership.
+  private async removeGroupMember(
+    userId: string,
+    args: { groupId?: string; groupName?: string; userId?: string; userName?: string }
+  ) {
+    let groupId = args.groupId;
+    if (!groupId && args.groupName) {
+      const resolution = await this.resolveGroupByName(userId, args.groupName);
+      if (!resolution.ok) {
+        return resolution.error;
+      }
+      groupId = resolution.groupId;
+    }
+
+    if (!groupId) {
+      return {
+        error: 'missing_group',
+        message: 'Falta el grupo: indica groupId o groupName',
+      };
+    }
+
+    const group = await obtenerGrupoPorId(groupId);
+    if (!group) {
+      return { error: 'not_found', message: 'Grupo no encontrado' };
+    }
+    if (group.owner_id !== userId) {
+      return { error: 'access_denied', message: 'Solo el owner del grupo puede quitar miembros' };
+    }
+
+    // Resolver userId si viene userName
+    let targetUserId = args.userId;
+    if (!targetUserId && args.userName) {
+      const resolution = await this.resolveAssigneeByName(userId, args.userName);
+      if (!resolution.ok) {
+        return resolution.error;
+      }
+      targetUserId = resolution.userId;
+    }
+
+    if (!targetUserId) {
+      return {
+        error: 'missing_user',
+        message: 'Falta el usuario: indica userId o userName',
+      };
+    }
+
+    if (targetUserId === userId) {
+      return {
+        error: 'cannot_remove_owner',
+        message: 'No se puede quitar al owner del grupo',
+      };
+    }
+
+    const userToRemove = await buscarUsuarioPorId(targetUserId);
+    if (!userToRemove) {
+      return { error: 'user_not_found', message: `Usuario con ID "${targetUserId}" no encontrado` };
+    }
+
+    await eliminarMiembroGrupo(groupId, targetUserId);
+
+    // Invalidar caché
+    this.cache.invalidate(userId);
+
+    return {
+      success: true,
+      removedMember: { id: userToRemove.id, name: userToRemove.usuario },
+      message: `Usuario "${userToRemove.usuario}" eliminado del grupo "${group.name}"`,
+    };
+  }
+
+  // Lista los miembros de un grupo. Valida que el usuario tenga acceso.
+  private async listGroupMembers(
+    userId: string,
+    args: { groupId?: string; groupName?: string }
+  ) {
+    let groupId = args.groupId;
+    if (!groupId && args.groupName) {
+      const resolution = await this.resolveGroupByName(userId, args.groupName);
+      if (!resolution.ok) {
+        return resolution.error;
+      }
+      groupId = resolution.groupId;
+    }
+
+    if (!groupId) {
+      return {
+        error: 'missing_group',
+        message: 'Falta el grupo: indica groupId o groupName',
+      };
+    }
+
+    // Validar que el usuario sea miembro del grupo
+    const userGroups = await this.cache.getGroups(userId);
+    const hasAccess = userGroups.some((g: any) => g.id === groupId);
+    if (!hasAccess) {
+      return { error: 'access_denied', message: 'No tienes acceso a este grupo' };
+    }
+
+    const members = await this.cache.getGroupMembers(groupId);
+    const group = await obtenerGrupoPorId(groupId);
+
+    return {
+      group: group ? { id: group.id, name: group.name } : null,
+      members: members.map((m: any) => ({
+        id: m.id,
+        name: m.name || m.usuario,
+        email: m.email,
+        joined_at: m.joined_at,
+      })),
+      total: members.length,
+    };
+  }
+
+  // ─────────────────────────────────────────────────────────────────────
+  // Helpers de resolución de grupos
+  // ─────────────────────────────────────────────────────────────────────
+
+  // Resuelve un nombre de grupo a ID contra los grupos del usuario
+  // (comparación exacta, sin mayúsculas/minúsculas). Análogo a resolveProjectByName.
+  private async resolveGroupByName(
+    userId: string,
+    groupName: string
+  ): Promise<{ ok: true; groupId: string } | { ok: false; error: Record<string, unknown> }> {
+    const groups = await this.cache.getGroups(userId);
+    const name = groupName.trim().toLowerCase();
+    const matches = groups.filter((g: any) => g.name.toLowerCase() === name);
+
+    if (matches.length === 1) {
+      return { ok: true, groupId: matches[0].id };
+    }
+
+    if (matches.length === 0) {
+      return {
+        ok: false,
+        error: {
+          error: 'group_not_found',
+          message: `No existe un grupo llamado "${groupName.trim()}" entre tus grupos`,
+          availableGroups: groups.map((g: any) => ({ id: g.id, name: g.name })),
+        },
+      };
+    }
+
+    return {
+      ok: false,
+      error: {
+        error: 'ambiguous_group_name',
+        message: `Tienes ${matches.length} grupos llamados "${groupName.trim()}"`,
+        candidates: matches.map((g: any) => ({ id: g.id, name: g.name })),
+      },
+    };
   }
 }

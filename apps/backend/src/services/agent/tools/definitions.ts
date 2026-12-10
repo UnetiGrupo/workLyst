@@ -48,13 +48,15 @@ export const agentTools: ToolDefinition[] = [
     type: 'function',
     function: {
       name: 'create_project',
-      description: 'Crea un nuevo proyecto. Úsalo cuando el usuario diga "crea un proyecto llamado X" o similar. Si la descripción es vaga o corta, el agente la mejorará automáticamente antes de crear. También puede agregar miembros si se proporcionan sus IDs.',
+      description: 'Crea un nuevo proyecto. Úsalo cuando el usuario diga "crea un proyecto llamado X" o similar. Si la descripción es vaga o corta, el agente la mejorará automáticamente antes de crear. También puede agregar miembros si se proporcionan sus IDs, o vincularlo a un grupo existente (lo que agrega a todos los integrantes del grupo como miembros).',
       parameters: {
         type: 'object',
         properties: {
           name: { type: 'string', description: 'Nombre del proyecto' },
           description: { type: 'string', description: 'Descripción del proyecto. Si es vaga (menos de 20 caracteres) o no se proporciona, el agente la mejorará automáticamente.' },
-          memberIds: { type: 'array', items: { type: 'string' }, description: 'Lista de IDs de usuarios a agregar como miembros (opcional). El creador se agrega automáticamente como owner.' }
+          memberIds: { type: 'array', items: { type: 'string' }, description: 'Lista de IDs de usuarios a agregar como miembros (opcional). El creador se agrega automáticamente como owner.' },
+          groupId: { type: 'string', description: 'ID de un grupo existente para vincular el proyecto y agregar a todos sus integrantes como miembros (alternativa a groupName).' },
+          groupName: { type: 'string', description: 'Nombre de un grupo existente para vincular el proyecto y agregar a todos sus integrantes como miembros (alternativa a groupId; el servidor lo resuelve a ID).' }
         },
         required: ['name']
       }
@@ -193,6 +195,117 @@ export const agentTools: ToolDefinition[] = [
           userId: { type: 'string', description: 'ID del usuario a agregar como miembro' }
         },
         required: ['projectId', 'userId']
+      }
+    }
+  },
+  // Gestión de grupos
+  {
+    type: 'function',
+    function: {
+      name: 'list_groups',
+      description: 'Lista todos los grupos del usuario autenticado (donde es owner o miembro). Úsalo cuando pregunte "qué grupos tengo" o similar.',
+      parameters: {
+        type: 'object',
+        properties: {},
+        required: []
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'create_group',
+      description: 'Crea un nuevo grupo de colaboración. Úsalo cuando el usuario diga "crea un grupo llamado X con Juan y María" o similar. Puedes proporcionar los miembros por nombre (memberNames) o por ID (memberIds); el servidor resuelve los nombres a IDs automáticamente.',
+      parameters: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: 'Nombre del grupo' },
+          description: { type: 'string', description: 'Descripción del grupo (opcional)' },
+          memberIds: { type: 'array', items: { type: 'string' }, description: 'Lista de IDs de usuarios a agregar como miembros (opcional). El creador se agrega automáticamente.' },
+          memberNames: { type: 'array', items: { type: 'string' }, description: 'Lista de nombres de usuarios a agregar como miembros (opcional). El servidor resuelve cada nombre a su ID automáticamente.' }
+        },
+        required: ['name']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'update_group',
+      description: 'Actualiza un grupo existente (nombre o descripción). Úsalo cuando el usuario diga "renombra el grupo X a Y" o "cambia la descripción del grupo X" o similar. Solo el owner del grupo puede editarlo.',
+      parameters: {
+        type: 'object',
+        properties: {
+          groupId: { type: 'string', description: 'ID del grupo a actualizar (alternativa a groupName)' },
+          groupName: { type: 'string', description: 'Nombre del grupo a actualizar (alternativa a groupId; el servidor lo resuelve a ID)' },
+          name: { type: 'string', description: 'Nuevo nombre del grupo (opcional)' },
+          description: { type: 'string', description: 'Nueva descripción del grupo (opcional)' }
+        },
+        required: []
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'delete_group',
+      description: 'Elimina un grupo (eliminación lógica). Úsalo cuando el usuario diga "elimina el grupo X" o similar. Solo el owner del grupo puede eliminarlo.',
+      parameters: {
+        type: 'object',
+        properties: {
+          groupId: { type: 'string', description: 'ID del grupo a eliminar (alternativa a groupName)' },
+          groupName: { type: 'string', description: 'Nombre del grupo a eliminar (alternativa a groupId; el servidor lo resuelve a ID)' }
+        },
+        required: []
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'add_group_members',
+      description: 'Agrega uno o más miembros a un grupo existente. Úsalo cuando el usuario diga "agrega a Juan al grupo X" o similar. Solo el owner del grupo puede agregar miembros.',
+      parameters: {
+        type: 'object',
+        properties: {
+          groupId: { type: 'string', description: 'ID del grupo al que se agregarán miembros (alternativa a groupName)' },
+          groupName: { type: 'string', description: 'Nombre del grupo al que se agregarán miembros (alternativa a groupId; el servidor lo resuelve a ID)' },
+          userIds: { type: 'array', items: { type: 'string' }, description: 'Lista de IDs de usuarios a agregar (opcional)' },
+          userNames: { type: 'array', items: { type: 'string' }, description: 'Lista de nombres de usuarios a agregar (opcional). El servidor resuelve cada nombre a su ID.' }
+        },
+        required: []
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'remove_group_member',
+      description: 'Elimina un miembro de un grupo. Úsalo cuando el usuario diga "quita a Juan del grupo X" o similar. Solo el owner del grupo puede quitar miembros.',
+      parameters: {
+        type: 'object',
+        properties: {
+          groupId: { type: 'string', description: 'ID del grupo del que se quitará el miembro (alternativa a groupName)' },
+          groupName: { type: 'string', description: 'Nombre del grupo del que se quitará el miembro (alternativa a groupId; el servidor lo resuelve a ID)' },
+          userId: { type: 'string', description: 'ID del usuario a quitar (alternativa a userName)' },
+          userName: { type: 'string', description: 'Nombre del usuario a quitar (alternativa a userId; el servidor lo resuelve a ID)' }
+        },
+        required: []
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'list_group_members',
+      description: 'Lista los miembros de un grupo específico. Úsalo cuando el usuario pregunte "quiénes están en el grupo X" o "quiénes son los integrantes del grupo Y".',
+      parameters: {
+        type: 'object',
+        properties: {
+          groupId: { type: 'string', description: 'ID del grupo (alternativa a groupName)' },
+          groupName: { type: 'string', description: 'Nombre del grupo (alternativa a groupId; el servidor lo resuelve a ID)' }
+        },
+        required: []
       }
     }
   }

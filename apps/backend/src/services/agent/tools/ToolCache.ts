@@ -1,4 +1,5 @@
 import { obtenerProyectosUsuario } from '../../../models/projectModel';
+import { obtenerGruposUsuario, obtenerMiembrosGrupo } from '../../../models/groupModel';
 import { buscarUsuarios } from '../../../models/userModel';
 
 // TTL del caché de consultas en ms (configurable vía AGENT_CACHE_TTL_MS).
@@ -31,6 +32,8 @@ export interface ResponseCacheEntry {
 export interface ToolCacheDeps {
   loadProjects?: (userId: string) => Promise<any[]>;
   loadUsers?: (query: string) => Promise<any[]>;
+  loadGroups?: (userId: string) => Promise<any[]>;
+  loadGroupMembers?: (groupId: string) => Promise<any[]>;
 }
 
 // Caché en memoria de las consultas de lectura del agente, por usuario y TTL
@@ -42,11 +45,17 @@ export class ToolCache {
   private readonly responseTtlMs: number;
   private readonly loadProjects: (userId: string) => Promise<any[]>;
   private readonly loadUsers: (query: string) => Promise<any[]>;
+  private readonly loadGroups: (userId: string) => Promise<any[]>;
+  private readonly loadGroupMembers: (groupId: string) => Promise<any[]>;
 
   // Proyectos por userId.
   private projects = new Map<string, CacheEntry<any[]>>();
   // Usuarios por clave "userId:query" (el userId acota la invalidación).
   private users = new Map<string, CacheEntry<any[]>>();
+  // Grupos por userId.
+  private groups = new Map<string, CacheEntry<any[]>>();
+  // Miembros de grupo por groupId.
+  private groupMembers = new Map<string, CacheEntry<any[]>>();
   // Respuestas del agente por userId; dentro de cada usuario, la clave es el
   // hash del mensaje normalizado. Map conserva orden de inserción, lo que
   // permite un LRU simple (re-insertar en acceso mueve al final).
@@ -57,6 +66,8 @@ export class ToolCache {
     this.responseTtlMs = responseTtlMs ?? DEFAULT_RESPONSE_TTL_MS;
     this.loadProjects = deps?.loadProjects ?? obtenerProyectosUsuario;
     this.loadUsers = deps?.loadUsers ?? (async (query: string) => await buscarUsuarios({ nombre: query }));
+    this.loadGroups = deps?.loadGroups ?? obtenerGruposUsuario;
+    this.loadGroupMembers = deps?.loadGroupMembers ?? obtenerMiembrosGrupo;
   }
 
   // Proyectos del usuario (owner o miembro), cacheados por TTL.
@@ -83,6 +94,30 @@ export class ToolCache {
 
     const value = await this.loadUsers(query);
     this.users.set(key, { value, expiresAt: Date.now() + this.ttlMs });
+    return [...value];
+  }
+
+  // Grupos del usuario (owner o miembro), cacheados por TTL.
+  async getGroups(userId: string): Promise<any[]> {
+    const cached = this.groups.get(userId);
+    if (cached && cached.expiresAt > Date.now()) {
+      return [...cached.value];
+    }
+
+    const value = await this.loadGroups(userId);
+    this.groups.set(userId, { value, expiresAt: Date.now() + this.ttlMs });
+    return [...value];
+  }
+
+  // Miembros de un grupo, cacheados por TTL.
+  async getGroupMembers(groupId: string): Promise<any[]> {
+    const cached = this.groupMembers.get(groupId);
+    if (cached && cached.expiresAt > Date.now()) {
+      return [...cached.value];
+    }
+
+    const value = await this.loadGroupMembers(groupId);
+    this.groupMembers.set(groupId, { value, expiresAt: Date.now() + this.ttlMs });
     return [...value];
   }
 
@@ -160,6 +195,10 @@ export class ToolCache {
   // a los datos cacheados (crear/actualizar proyecto, agregar miembro, etc.).
   invalidate(userId: string): void {
     this.projects.delete(userId);
+    this.groups.delete(userId);
+    // Los miembros de grupo se invalidan en bloque: al cambiar la composición
+    // de un grupo, todos los cachés de miembros pueden estar obsoletos.
+    this.groupMembers.clear();
     const prefix = `${userId}:`;
     for (const key of this.users.keys()) {
       if (key.startsWith(prefix)) {
