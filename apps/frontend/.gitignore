@@ -14,3 +14,5 @@ todos.json
 .tanstack/
 .impeccable/
 credentials.md
+android/
+ios/
