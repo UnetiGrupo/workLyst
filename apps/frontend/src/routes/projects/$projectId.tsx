@@ -7,8 +7,10 @@ import { useEffect, useState } from "react";
 import { AvatarGroup } from "#/components/common/avatar";
 import { Button } from "#/components/common/button";
 import { KanbanColumn } from "#/components/tasks/kanban-column";
+import { MobileTaskBoard } from "#/components/tasks/mobile-task-board";
 import { TaskFormModal } from "#/components/tasks/task-form-modal";
 import { TaskList } from "#/components/tasks/task-list";
+import { useMobileViewport } from "#/hooks/use-mobile-viewport";
 import { usePersistedTab } from "#/hooks/use-persisted-tab";
 import { useProjectBoard } from "#/hooks/use-project-board";
 import { computeTaskProgress } from "#/lib/tasks/mappers";
@@ -156,14 +158,14 @@ function BoardHeader({
 
 	return (
 		<header className="anim-fade-up flex flex-col gap-3">
-			<div className="flex flex-wrap items-center justify-between gap-3">
-				<div className="flex flex-wrap items-center gap-3">
-					<h1 className="text-2xl font-bold tracking-tight text-worklyst-text">
+			<div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center md:justify-between">
+				<div className="flex min-w-0 flex-wrap items-center gap-3">
+					<h1 className="min-w-0 break-words text-2xl font-bold tracking-tight text-worklyst-text">
 						{project.nombre}
 					</h1>
 					<span
 						data-testid="project-status-badge"
-						className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${statusBadgeClass}`}
+						className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${statusBadgeClass}`}
 					>
 						<span
 							aria-hidden="true"
@@ -173,7 +175,7 @@ function BoardHeader({
 					</span>
 				</div>
 				<Button
-					className="h-10 bg-primary-600 hover:bg-primary-700"
+					className="h-10 w-full bg-primary-600 hover:bg-primary-700 md:w-auto"
 					onClick={onNewTask}
 				>
 					Nueva Tarea
@@ -200,13 +202,13 @@ function BoardHeader({
 					<span className="h-4 w-px bg-worklyst-border" aria-hidden="true" />
 				)}
 
-				<div className="flex items-center gap-2">
+				<div className="flex min-w-0 flex-1 items-center gap-2 md:flex-none">
 					<span
 						role="progressbar"
 						aria-valuenow={percent}
 						aria-valuemin={0}
 						aria-valuemax={100}
-						className="h-1.5 w-32 overflow-hidden rounded-full bg-worklyst-border"
+						className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-worklyst-border md:w-32 md:flex-none"
 					>
 						<span
 							className="block h-full rounded-full bg-primary-500 transition-[width] duration-300"
@@ -215,7 +217,7 @@ function BoardHeader({
 					</span>
 					<span
 						data-testid="board-progress"
-						className="text-xs font-medium text-worklyst-text-sub"
+						className="shrink-0 text-xs font-medium text-worklyst-text-sub"
 					>
 						{completed} de {total} Tareas · {percent}%
 					</span>
@@ -227,14 +229,14 @@ function BoardHeader({
 			<div
 				role="tablist"
 				aria-label="Vista de tareas"
-				className="flex items-center gap-1 border-b border-worklyst-border"
+				className="flex w-full items-center gap-1 border-b border-worklyst-border md:w-auto"
 			>
 				<button
 					type="button"
 					role="tab"
 					aria-selected={activeView === "board"}
 					onClick={() => onChangeView("board")}
-					className={`relative px-3 py-2 text-xs transition-colors ${
+					className={`relative flex-1 px-3 py-2 text-xs transition-colors md:flex-none ${
 						activeView === "board"
 							? "font-semibold text-primary-600"
 							: "font-medium text-worklyst-text-sub hover:text-worklyst-text"
@@ -254,7 +256,7 @@ function BoardHeader({
 					role="tab"
 					aria-selected={activeView === "list"}
 					onClick={() => onChangeView("list")}
-					className={`relative px-3 py-2 text-xs transition-colors ${
+					className={`relative flex-1 px-3 py-2 text-xs transition-colors md:flex-none ${
 						activeView === "list"
 							? "font-semibold text-primary-600"
 							: "font-medium text-worklyst-text-sub hover:text-worklyst-text"
@@ -321,6 +323,7 @@ function ProjectBoardView() {
 		"board",
 		PROJECT_VIEWS,
 	);
+	const isMobile = useMobileViewport();
 
 	// La sidebar muestra el nombre del proyecto abierto mientras dure la visita.
 	const setActiveProject = useActiveProjectStore(
@@ -391,6 +394,10 @@ function ProjectBoardView() {
 					) : activeView === "list" ? (
 						<div className="mt-6" data-testid="project-list-view">
 							<TaskList columns={columns} />
+						</div>
+					) : isMobile ? (
+						<div className="mt-6 pb-28 md:pb-0">
+							<MobileTaskBoard tasks={tasks} onMoveTask={moveTask} />
 						</div>
 					) : (
 						<div
