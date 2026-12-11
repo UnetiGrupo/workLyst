@@ -1,4 +1,10 @@
 import { Bot, Loader2, MessageCircle, Send, User, X } from "lucide-react";
+import {
+	AnimatePresence,
+	motion,
+	type PanInfo,
+	useDragControls,
+} from "motion/react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { type AgentMessage, agentApi } from "#/lib/agent/agent-api";
 import {
@@ -85,6 +91,7 @@ function getGroupedLabel(toolName: string, total: number): string {
  */
 export function AgentChatButton() {
 	const [isOpen, setIsOpen] = useState(false);
+	const dragControls = useDragControls();
 	const [messages, setMessages] = useState<AgentMessage[]>([]);
 	// Sesión de conversación: vive solo en memoria de la pestaña (se pierde al cerrar).
 	const [sessionId, setSessionId] = useState<string | null>(null);
@@ -341,6 +348,13 @@ export function AgentChatButton() {
 		}
 	};
 
+	// Cierra el sheet si se arrastra lo suficiente o con un flick hacia abajo.
+	const handleSheetDragEnd = (_event: unknown, info: PanInfo) => {
+		if (info.offset.y > 120 || info.velocity.y > 500) {
+			setIsOpen(false);
+		}
+	};
+
 	return (
 		<>
 			{/* Botón flotante */}
@@ -354,270 +368,296 @@ export function AgentChatButton() {
 			</button>
 
 			{/* Modal de chat */}
-			{isOpen && (
-				<div className="fixed inset-0 z-50 flex items-end justify-end p-0 md:items-center md:justify-end md:p-6">
-					{/* Backdrop */}
-					<div
-						className="absolute inset-0 bg-black/40 backdrop-blur-sm"
-						onClick={() => setIsOpen(false)}
-						aria-hidden="true"
-					/>
+			<AnimatePresence>
+				{isOpen && (
+					<div className="fixed inset-0 z-50 flex items-end justify-center p-0 md:items-center md:justify-end md:p-6">
+						{/* Backdrop */}
+						<motion.div
+							initial={{ opacity: 0 }}
+							animate={{ opacity: 1 }}
+							exit={{ opacity: 0 }}
+							className="absolute inset-0 bg-black/40 backdrop-blur-sm"
+							onClick={() => setIsOpen(false)}
+							aria-hidden="true"
+						/>
 
-					{/* Panel del chat */}
-					<div className="relative flex h-full w-full max-w-md flex-col overflow-hidden rounded-t-2xl bg-worklyst-surface shadow-2xl md:h-[600px] md:max-h-[calc(100dvh-3rem)] md:rounded-2xl">
-						{/* Header */}
-						<div className="flex items-center justify-between border-b border-worklyst-border px-4 py-3">
-							<div className="flex items-center gap-3">
-								<div className="flex size-9 items-center justify-center rounded-full bg-primary-100">
-									<Bot className="size-5 text-primary-600" />
-								</div>
-								<div>
-									<div className="flex items-center gap-2">
-										<h3 className="text-sm font-semibold text-worklyst-text">
-											Asistente WorkLyst
-										</h3>
-										{/* Badge de modo básico (HU-05): IA degradada sin cuota */}
-										{basicMode && (
-											<span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-700">
-												Modo básico
-											</span>
-										)}
-									</div>
-									<p className="text-xs text-worklyst-text-sub">
-										Pregúntame sobre tus proyectos y tareas
-									</p>
-								</div>
-							</div>
-							<button
-								type="button"
-								onClick={() => setIsOpen(false)}
-								className="rounded-lg p-1.5 text-worklyst-text-sub transition-colors hover:bg-worklyst-bg hover:text-worklyst-text"
-								aria-label="Cerrar chat"
-							>
-								<X className="size-5" />
-							</button>
-						</div>
-
-						{/* Mensajes */}
-						<div className="flex-1 overflow-y-auto px-4 py-4">
-							{messages.length === 0 ? (
-								<div className="flex h-full flex-col items-center justify-center text-center">
-									<div className="mb-3 flex size-16 items-center justify-center rounded-full bg-primary-50">
-										<Bot className="size-8 text-primary-400" />
-									</div>
-									<p className="text-sm font-medium text-worklyst-text">
-										¡Hola! Soy tu asistente
-									</p>
-									<p className="mt-1 max-w-[240px] text-xs text-worklyst-text-sub">
-										Puedo ayudarte a crear proyectos, ver tareas, asignar
-										responsables y más.
-									</p>
-									<div className="mt-4 flex flex-wrap justify-center gap-2">
-										{[
-											{ label: "¿Qué proyectos tengo?", action: false },
-											{ label: "Crea un proyecto", action: true },
-											{ label: "¿Qué tareas tengo?", action: false },
-										].map((suggestion) => (
-											<button
-												key={suggestion.label}
-												type="button"
-												onClick={() => {
-													setInput(suggestion.label);
-													inputRef.current?.focus();
-												}}
-												// HU-05: en modo básico las sugerencias de escritura
-												// están deshabilitadas (no se pueden ejecutar).
-												disabled={basicMode && suggestion.action}
-												className="rounded-full border border-worklyst-border bg-worklyst-bg px-3 py-1.5 text-xs text-worklyst-text-sub transition-colors hover:border-primary-300 hover:text-primary-600 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-worklyst-border disabled:hover:text-worklyst-text-sub"
-											>
-												{suggestion.label}
-											</button>
-										))}
-									</div>
-								</div>
-							) : (
-								<div className="space-y-4">
-									{messages.map((msg) => (
-										<div
-											key={msg.id}
-											className={`flex gap-2 ${msg.role === "user" ? "flex-row-reverse" : "flex-row"}`}
-										>
-											<div
-												className={`flex size-7 shrink-0 items-center justify-center rounded-full ${
-													msg.role === "user"
-														? "bg-primary-600 text-white"
-														: "bg-primary-100"
-												}`}
-											>
-												{msg.role === "user" ? (
-													<User className="size-4" />
-												) : (
-													<Bot className="size-4 text-primary-600" />
-												)}
-											</div>
-											<div
-												className={`max-w-[80%] rounded-2xl px-3.5 py-2.5 text-sm ${
-													msg.role === "user"
-														? "bg-primary-600 text-white"
-														: "bg-worklyst-bg text-worklyst-text"
-												}`}
-											>
-												<p className="whitespace-pre-wrap leading-relaxed">
-													{msg.content}
-												</p>
-												{msg.provider && (
-													<p
-														className={`mt-1 text-[10px] ${msg.role === "user" ? "text-primary-200" : "text-worklyst-text-sub"}`}
-													>
-														via {msg.provider}
-													</p>
-												)}
-											</div>
-										</div>
-									))}
-
-									{/* Burbuja en streaming: contenido progresivo token a token */}
-									{streamingText !== null && (
-										<div className="flex gap-2">
-											<div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary-100">
-												<Bot className="size-4 text-primary-600" />
-											</div>
-											<div className="max-w-[80%] rounded-2xl bg-worklyst-bg px-3.5 py-2.5 text-sm text-worklyst-text">
-												<p className="whitespace-pre-wrap leading-relaxed">
-													{streamingText}
-												</p>
-											</div>
-										</div>
-									)}
-
-									{/* Timeline de progreso: muestra todas las acciones ejecutadas/en progreso */}
-									{isLoading && steps.length > 0 && (
-										<div className="flex gap-2">
-											<div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary-100">
-												<Bot className="size-4 text-primary-600" />
-											</div>
-											<div className="flex-1 rounded-2xl bg-worklyst-bg px-3.5 py-2.5">
-												<div className="space-y-2">
-													{steps.map((step) => (
-														<div
-															key={step.id}
-															className="flex items-start gap-2"
-														>
-															{/* Ícono de estado */}
-															<div className="flex size-5 shrink-0 items-center justify-center pt-0.5">
-																{step.status === "running" && (
-																	<Loader2 className="size-4 animate-spin text-primary-600" />
-																)}
-																{step.status === "done" && (
-																	<div className="flex size-4 items-center justify-center rounded-full bg-green-500">
-																		<svg
-																			aria-hidden="true"
-																			className="size-3 text-white"
-																			fill="none"
-																			viewBox="0 0 24 24"
-																			stroke="currentColor"
-																			strokeWidth={3}
-																		>
-																			<path
-																				strokeLinecap="round"
-																				strokeLinejoin="round"
-																				d="M5 13l4 4L19 7"
-																			/>
-																		</svg>
-																	</div>
-																)}
-																{step.status === "error" && (
-																	<div className="flex size-4 items-center justify-center rounded-full bg-red-500">
-																		<svg
-																			aria-hidden="true"
-																			className="size-3 text-white"
-																			fill="none"
-																			viewBox="0 0 24 24"
-																			stroke="currentColor"
-																			strokeWidth={3}
-																		>
-																			<path
-																				strokeLinecap="round"
-																				strokeLinejoin="round"
-																				d="M6 18L18 6M6 6l12 12"
-																			/>
-																		</svg>
-																	</div>
-																)}
-															</div>
-															{/* Label del paso */}
-															<span
-																className={`text-xs leading-relaxed ${
-																	step.status === "running"
-																		? "text-worklyst-text font-medium"
-																		: step.status === "done"
-																			? "text-worklyst-text-sub"
-																			: "text-red-600"
-																}`}
-															>
-																{step.total !== undefined && step.total > 1
-																	? `${getGroupedLabel(step.toolName ?? "", step.total)} (${step.completed ?? 0}/${step.total})`
-																	: step.label}
-															</span>
-														</div>
-													))}
-												</div>
-											</div>
-										</div>
-									)}
-
-									{/* Indicador de carga cuando NO hay steps (aún no ha empezado ninguna tool) */}
-									{isLoading && steps.length === 0 && (
-										<div className="flex gap-2">
-											<div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary-100">
-												<Bot className="size-4 text-primary-600" />
-											</div>
-											<div className="rounded-2xl bg-worklyst-bg px-3.5 py-2.5">
-												<div className="flex items-center gap-2">
-													<Loader2 className="size-4 animate-spin text-primary-600" />
-													<span className="text-xs text-worklyst-text-sub">
-														{streamingText !== null
-															? "Escribiendo..."
-															: "Pensando..."}
-													</span>
-												</div>
-											</div>
-										</div>
-									)}
-
-									<div ref={messagesEndRef} />
-								</div>
-							)}
-						</div>
-
-						{/* Input */}
-						<form
-							onSubmit={handleSend}
-							className="border-t border-worklyst-border px-4 py-3"
+						{/* Panel del chat: bottom sheet en móvil, tarjeta flotante en md+ */}
+						<motion.div
+							drag="y"
+							dragControls={dragControls}
+							dragListener={false}
+							dragConstraints={{ top: 0, bottom: 0 }}
+							dragElastic={{ top: 0, bottom: 0.4 }}
+							onDragEnd={handleSheetDragEnd}
+							initial={{ y: "100%" }}
+							animate={{ y: 0 }}
+							exit={{ y: "100%" }}
+							transition={{ type: "spring", stiffness: 300, damping: 30 }}
+							className="relative flex h-[75dvh] w-full max-w-md flex-col overflow-hidden rounded-t-2xl bg-worklyst-surface shadow-2xl md:h-[600px] md:max-h-[calc(100dvh-3rem)] md:rounded-2xl"
 						>
-							<div className="flex items-center gap-2">
-								<input
-									ref={inputRef}
-									type="text"
-									value={input}
-									onChange={(e) => setInput(e.target.value)}
-									placeholder="Escribe tu mensaje..."
-									disabled={isLoading}
-									className="flex-1 rounded-xl border border-worklyst-border bg-worklyst-bg px-4 py-2.5 text-sm text-worklyst-text placeholder:text-worklyst-text-sub/50 focus:border-primary-400 focus:outline-none focus:ring-2 focus:ring-primary-100 disabled:opacity-50"
-								/>
+							{/* Asa para arrastrar el sheet (solo móvil) */}
+							<div
+								onPointerDown={(event) => dragControls.start(event)}
+								className="flex touch-none cursor-grab justify-center pt-2.5 pb-1 md:hidden"
+								aria-hidden="true"
+							>
+								<span className="h-1.5 w-10 rounded-full bg-worklyst-border" />
+							</div>
+
+							{/* Header */}
+							<div className="flex items-center justify-between border-b border-worklyst-border px-4 py-3">
+								<div className="flex items-center gap-3">
+									<div className="flex size-9 items-center justify-center rounded-full bg-primary-100">
+										<Bot className="size-5 text-primary-600" />
+									</div>
+									<div>
+										<div className="flex items-center gap-2">
+											<h3 className="text-sm font-semibold text-worklyst-text">
+												Asistente WorkLyst
+											</h3>
+											{/* Badge de modo básico (HU-05): IA degradada sin cuota */}
+											{basicMode && (
+												<span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-700">
+													Modo básico
+												</span>
+											)}
+										</div>
+										<p className="text-xs text-worklyst-text-sub">
+											Pregúntame sobre tus proyectos y tareas
+										</p>
+									</div>
+								</div>
 								<button
-									type="submit"
-									disabled={!input.trim() || isLoading}
-									className="flex size-10 items-center justify-center rounded-xl bg-primary-600 text-white transition-all hover:bg-primary-700 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
-									aria-label="Enviar mensaje"
+									type="button"
+									onClick={() => setIsOpen(false)}
+									className="rounded-lg p-1.5 text-worklyst-text-sub transition-colors hover:bg-worklyst-bg hover:text-worklyst-text"
+									aria-label="Cerrar chat"
 								>
-									<Send className="size-4" />
+									<X className="size-5" />
 								</button>
 							</div>
-						</form>
+
+							{/* Mensajes */}
+							<div className="flex-1 overflow-y-auto px-4 py-4">
+								{messages.length === 0 ? (
+									<div className="flex h-full flex-col items-center justify-center text-center">
+										<div className="mb-3 flex size-16 items-center justify-center rounded-full bg-primary-50">
+											<Bot className="size-8 text-primary-400" />
+										</div>
+										<p className="text-sm font-medium text-worklyst-text">
+											¡Hola! Soy tu asistente
+										</p>
+										<p className="mt-1 max-w-[240px] text-xs text-worklyst-text-sub">
+											Puedo ayudarte a crear proyectos, ver tareas, asignar
+											responsables y más.
+										</p>
+										<div className="mt-4 flex flex-wrap justify-center gap-2">
+											{[
+												{ label: "¿Qué proyectos tengo?", action: false },
+												{ label: "Crea un proyecto", action: true },
+												{ label: "¿Qué tareas tengo?", action: false },
+											].map((suggestion) => (
+												<button
+													key={suggestion.label}
+													type="button"
+													onClick={() => {
+														setInput(suggestion.label);
+														inputRef.current?.focus();
+													}}
+													// HU-05: en modo básico las sugerencias de escritura
+													// están deshabilitadas (no se pueden ejecutar).
+													disabled={basicMode && suggestion.action}
+													className="rounded-full border border-worklyst-border bg-worklyst-bg px-3 py-1.5 text-xs text-worklyst-text-sub transition-colors hover:border-primary-300 hover:text-primary-600 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-worklyst-border disabled:hover:text-worklyst-text-sub"
+												>
+													{suggestion.label}
+												</button>
+											))}
+										</div>
+									</div>
+								) : (
+									<div className="space-y-4">
+										{messages.map((msg) => (
+											<div
+												key={msg.id}
+												className={`flex gap-2 ${msg.role === "user" ? "flex-row-reverse" : "flex-row"}`}
+											>
+												<div
+													className={`flex size-7 shrink-0 items-center justify-center rounded-full ${
+														msg.role === "user"
+															? "bg-primary-600 text-white"
+															: "bg-primary-100"
+													}`}
+												>
+													{msg.role === "user" ? (
+														<User className="size-4" />
+													) : (
+														<Bot className="size-4 text-primary-600" />
+													)}
+												</div>
+												<div
+													className={`max-w-[80%] rounded-2xl px-3.5 py-2.5 text-sm ${
+														msg.role === "user"
+															? "bg-primary-600 text-white"
+															: "bg-worklyst-bg text-worklyst-text"
+													}`}
+												>
+													<p className="whitespace-pre-wrap leading-relaxed">
+														{msg.content}
+													</p>
+													{msg.provider && (
+														<p
+															className={`mt-1 text-[10px] ${msg.role === "user" ? "text-primary-200" : "text-worklyst-text-sub"}`}
+														>
+															via {msg.provider}
+														</p>
+													)}
+												</div>
+											</div>
+										))}
+
+										{/* Burbuja en streaming: contenido progresivo token a token */}
+										{streamingText !== null && (
+											<div className="flex gap-2">
+												<div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary-100">
+													<Bot className="size-4 text-primary-600" />
+												</div>
+												<div className="max-w-[80%] rounded-2xl bg-worklyst-bg px-3.5 py-2.5 text-sm text-worklyst-text">
+													<p className="whitespace-pre-wrap leading-relaxed">
+														{streamingText}
+													</p>
+												</div>
+											</div>
+										)}
+
+										{/* Timeline de progreso: muestra todas las acciones ejecutadas/en progreso */}
+										{isLoading && steps.length > 0 && (
+											<div className="flex gap-2">
+												<div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary-100">
+													<Bot className="size-4 text-primary-600" />
+												</div>
+												<div className="flex-1 rounded-2xl bg-worklyst-bg px-3.5 py-2.5">
+													<div className="space-y-2">
+														{steps.map((step) => (
+															<div
+																key={step.id}
+																className="flex items-start gap-2"
+															>
+																{/* Ícono de estado */}
+																<div className="flex size-5 shrink-0 items-center justify-center pt-0.5">
+																	{step.status === "running" && (
+																		<Loader2 className="size-4 animate-spin text-primary-600" />
+																	)}
+																	{step.status === "done" && (
+																		<div className="flex size-4 items-center justify-center rounded-full bg-green-500">
+																			<svg
+																				aria-hidden="true"
+																				className="size-3 text-white"
+																				fill="none"
+																				viewBox="0 0 24 24"
+																				stroke="currentColor"
+																				strokeWidth={3}
+																			>
+																				<path
+																					strokeLinecap="round"
+																					strokeLinejoin="round"
+																					d="M5 13l4 4L19 7"
+																				/>
+																			</svg>
+																		</div>
+																	)}
+																	{step.status === "error" && (
+																		<div className="flex size-4 items-center justify-center rounded-full bg-red-500">
+																			<svg
+																				aria-hidden="true"
+																				className="size-3 text-white"
+																				fill="none"
+																				viewBox="0 0 24 24"
+																				stroke="currentColor"
+																				strokeWidth={3}
+																			>
+																				<path
+																					strokeLinecap="round"
+																					strokeLinejoin="round"
+																					d="M6 18L18 6M6 6l12 12"
+																				/>
+																			</svg>
+																		</div>
+																	)}
+																</div>
+																{/* Label del paso */}
+																<span
+																	className={`text-xs leading-relaxed ${
+																		step.status === "running"
+																			? "text-worklyst-text font-medium"
+																			: step.status === "done"
+																				? "text-worklyst-text-sub"
+																				: "text-red-600"
+																	}`}
+																>
+																	{step.total !== undefined && step.total > 1
+																		? `${getGroupedLabel(step.toolName ?? "", step.total)} (${step.completed ?? 0}/${step.total})`
+																		: step.label}
+																</span>
+															</div>
+														))}
+													</div>
+												</div>
+											</div>
+										)}
+
+										{/* Indicador de carga cuando NO hay steps (aún no ha empezado ninguna tool) */}
+										{isLoading && steps.length === 0 && (
+											<div className="flex gap-2">
+												<div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary-100">
+													<Bot className="size-4 text-primary-600" />
+												</div>
+												<div className="rounded-2xl bg-worklyst-bg px-3.5 py-2.5">
+													<div className="flex items-center gap-2">
+														<Loader2 className="size-4 animate-spin text-primary-600" />
+														<span className="text-xs text-worklyst-text-sub">
+															{streamingText !== null
+																? "Escribiendo..."
+																: "Pensando..."}
+														</span>
+													</div>
+												</div>
+											</div>
+										)}
+
+										<div ref={messagesEndRef} />
+									</div>
+								)}
+							</div>
+
+							{/* Input */}
+							<form
+								onSubmit={handleSend}
+								className="border-t border-worklyst-border px-4 py-3"
+							>
+								<div className="flex items-center gap-2">
+									<input
+										ref={inputRef}
+										type="text"
+										value={input}
+										onChange={(e) => setInput(e.target.value)}
+										placeholder="Escribe tu mensaje..."
+										disabled={isLoading}
+										className="flex-1 rounded-xl border border-worklyst-border bg-worklyst-bg px-4 py-2.5 text-sm text-worklyst-text placeholder:text-worklyst-text-sub/50 focus:border-primary-400 focus:outline-none focus:ring-2 focus:ring-primary-100 disabled:opacity-50"
+									/>
+									<button
+										type="submit"
+										disabled={!input.trim() || isLoading}
+										className="flex size-10 items-center justify-center rounded-xl bg-primary-600 text-white transition-all hover:bg-primary-700 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+										aria-label="Enviar mensaje"
+									>
+										<Send className="size-4" />
+									</button>
+								</div>
+							</form>
+						</motion.div>
 					</div>
-				</div>
-			)}
+				)}
+			</AnimatePresence>
 		</>
 	);
 }

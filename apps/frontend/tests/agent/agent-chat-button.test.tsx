@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { AgentChatButton } from "#/components/agent/agent-chat-button";
@@ -46,7 +46,9 @@ describe("AgentChatButton", () => {
     const closeButton = screen.getByRole("button", { name: /cerrar chat/i });
     await user.click(closeButton);
 
-    expect(screen.queryByText(/asistente worklyst/i)).toBeNull();
+    await waitFor(() => {
+      expect(screen.queryByText(/asistente worklyst/i)).toBeNull();
+    });
   });
 
   it("deshabilita el input cuando está cargando", async () => {
