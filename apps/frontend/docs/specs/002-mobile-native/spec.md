@@ -2,7 +2,7 @@
 
 ## Contexto
 
-Worklyst es un gestor de proyectos y tareas con IA. El frontend (TanStack Start + React 19 + Tailwind v4) ya tiene componentes mobile-first (`BottomNav`, `FiltersDrawer`, FAB en grupos), pero actualmente corre solo como web. Este spec define cómo envolver la app en **Capacitor** para generar APK/IPA reales, con plugins nativos esenciales y un layout adaptado a cada vista para que la experiencia en móvil se sienta nativa.
+Worklyst es un gestor de proyectos y tareas con IA. El frontend (TanStack Start + React 19 + Tailwind v4) corre actualmente solo como web. Este spec define cómo envolver la app en **Capacitor** para generar APK/IPA reales, con plugins nativos esenciales para que la experiencia en móvil se sienta nativa.
 
 **Restricciones de la constitution que moldean el diseño:**
 - Stack fijo: TanStack Start + React 19 + Tailwind v4 + TypeScript + pnpm.
@@ -54,8 +54,6 @@ Como usuario quiero que al abrir la app en móvil se muestre una splash nativa c
 - ✔ `SplashScreen.launchAutoHide: false` en `capacitor.config.ts` para control manual
 - ✔ Status bar con `backgroundColor` acorde a `Worklyst/Fondo (#F9FAFB)` en Android, `style: "LIGHT"` sobre fondo claro
 - ✔ El `<body>` y contenedores principales usan `safe-area-inset-top` y `safe-area-inset-bottom` (CSS env) para respetar notch/home indicator
-- ✔ `BottomNav` incluye padding-bottom del safe-area para que no quede tapada por el home indicator
-- ✔ `Header` no queda oculto bajo el status bar
 - ✔ El viewport meta incluye `viewport-fit=cover` para que los safe-area-inset funcionen
 
 ---
@@ -86,66 +84,7 @@ Como usuario quiero que mis preferencias de vista (grid/lista, tab activa) persi
 
 ---
 
-### HU-06: Layout mobile — Header y BottomNav
-
-Como usuario móvil quiero un Header compacto con búsqueda colapsable y una BottomNav que respete el safe-area, de modo que la navegación principal sea cómoda con una mano.
-
-**Criterios:**
-- ✔ En `<md`, el Header muestra el logo + icono de notificación (con badge) + avatar, sin breadcrumbs (ya están en el contexto del BottomNav)
-- ✔ En `<md`, el botón de notificación abre un panel/overlay con las notificaciones
-- ✔ `BottomNav` oculta el label del item activo en pantallas muy pequeñas (< 360px) y solo muestra el icono
-- ✔ `BottomNav` tiene `padding-bottom: env(safe-area-inset-bottom)` para el home indicator
-- ✔ El item activo en BottomNav usa `primary-600` como color y un indicador de pill compartido (animación `layoutId`)
-- ✔ En `≥md` la BottomNav no se renderiza (solo sidebar)
-
----
-
-### HU-07: Layout mobile — Vista de Proyectos
-
-Como usuario móvil quiero ver mis proyectos en una lista de cards a una columna con búsqueda colapsable y filtros accesibles, de modo que pueda navegar y filtrar proyectos cómodamente en pantalla pequeña.
-
-**Criterios:**
-- ✔ En `<md`, el `SearchBar` del header se colapsa a un icono que al tocarlo expande a full-width con animación
-- ✔ En `<md`, los pills de filtro ("Todos", "Activos", "Completados") se muestran en scroll horizontal con `overflow-x: auto` y sin scrollbar visible
-- ✔ En `<md`, el toggle "Cuadrícula/Lista" no aparece; la vista por defecto es cards en 1 columna
-- ✔ En `<md`, existe un FAB (botón flotante) para "Nuevo proyecto" en la esquina inferior derecha, por encima del BottomNav
-- ✔ En `<md`, existe un botón/icono de "Filtros" que abre el `FiltersDrawer` adaptado como bottom sheet
-- ✔ Las `ProjectCard` se apilan en 1 columna con spacing adecuado (`gap-3`)
-- ✔ En `≥md` el layout actual no cambia (search + pill + toggle + grid/lista)
-
----
-
-### HU-08: Layout mobile — Vista de Grupos
-
-Como usuario móvil quiero ver mis grupos en cards a una columna con búsqueda y el FAB de crear grupo, de modo que la experiencia sea consistente con la vista de proyectos.
-
-**Criterios:**
-- ✔ En `<md`, el `SearchBar` se colapsa a icono igual que en Proyectos
-- ✔ El FAB de "Nuevo grupo" ya existe; verificar que respeta el safe-area y no queda tapado por el BottomNav
-- ✔ `GroupCard` se apila en 1 columna con `gap-3` en `<md`
-- ✔ En `<md`, el grid pasa de `grid-cols-1 sm:grid-cols-2 lg:grid-cols-3` a solo 1 columna fija (sin breakpoint intermedio que corte mal)
-- ✔ En `≥md` el layout actual no cambia
-
----
-
-### HU-09: Layout mobile — Vista de Tareas (Kanban y Lista)
-
-Como usuario móvil quiero poder ver el tablero Kanban y la lista de tareas de un proyecto de forma cómoda, de modo que pueda mover tareas entre columnas sin gestos complicados.
-
-> **⚠️ Decisiones pendientes de diseño:** El desarrollador definirá el layout específico del Kanban en móvil (no snap-x). Opciones a evaluar: scroll horizontal libre, selector de columna como dropdown arriba, o pestañas swipeables. Se decide al iniciar esta HU.
-
-**Criterios:**
-- ✔ En `<md`, la vista "Lista" muestra las tareas agrupadas por columna con un sticky header por columna
-- ✔ En `<md`, las `TaskCard` muestran información esencial: título, asignado (avatar), y fecha límite
-- ✔ En `<md`, existe un mecanismo para mover tareas entre columnas (swipe, menú contextual, o selector) — decisión pendiente de diseño
-- ✔ En `<md`, el botón "Nueva Tarea" es un FAB o botón sticky en la parte inferior
-- ✔ En `<md`, el toggle "Tablero/Lista" se muestra como tabs de segmento (no tabs de línea)
-- ✔ En `≥md` el Kanban grid de 4 columnas no cambia
-- ✔ `ProjectDescription` usa `line-clamp-2` en móvil con toggle "Ver más"
-
----
-
-### HU-10: Registro de dispositivo y push notifications
+### HU-06: Registro de dispositivo y push notifications
 
 Como usuario quiero que mi dispositivo se registre para recibir notificaciones push, de modo que pueda ser notificado cuando el agente IA termine un análisis o una tarea me sea asignada.
 
@@ -162,7 +101,7 @@ Como usuario quiero que mi dispositivo se registre para recibir notificaciones p
 
 ---
 
-### HU-11: Notificaciones locales (recordatorios de tareas)
+### HU-07: Notificaciones locales (recordatorios de tareas)
 
 Como usuario quiero recibir notificaciones locales cuando una tarea asignada se acerca a su fecha límite, de modo que no se me pasen deadlines.
 
@@ -208,23 +147,6 @@ src/lib/native/
 
 **Principio:** Todo el código de UI importa desde `src/lib/native/`, nunca de `@capacitor/*`. Los wrappers detectan si están en nativo y hacen fallback graceful en web.
 
-### Estructura del layout mobile
-
-| Breakpoint | Componente |
-|-----------|-----------|
-| `<md` | BottomNav + Header compacto + safe areas + FABs |
-| `≥md` | Sidebar + Header completo (breadcrumbs, búsqueda inline) |
-
-### Kanban en móvil
-
-**Descartado:** `scroll-snap` / snap-x (el desarrollador lo probó y no convence).
-
-**Opciones a decidir al iniciar HU-09:**
-1. Scroll horizontal libre con scroll nativo (sin snap)
-2. Selector de columna como dropdown arriba (la columna se renderiza en vertical)
-3. Tabs swipeables (deslizar para cambiar de columna, como apps nativas)
-4. Vista de lista como default en móvil (Kanban solo en desktop)
-
 ### Push notifications — dependencia del compañero
 
 El compañero implementa el backend de push:
@@ -233,14 +155,13 @@ El compañero implementa el backend de push:
 - Servicio FCM/APNs para enviar pushes
 - El agente IA notifica al usuario tras análisis (hook en el servicio del agente)
 
-Si el compañero no lo implementa, las HUs 10 y 11 quedan como infraestructura lista en frontend pero sin efecto hasta que el backend exista.
+Si el compañero no lo implementa, las HUs 06 y 07 quedan como infraestructura lista en frontend pero sin efecto hasta que el backend exista.
 
 ### Fuera de scope
 
 - ❌ `@capacitor/haptics` — futuro, se agrega cuando se necesite feedback táctil
 - ❌ `@capacitor/network` / modo offline con cola de mutaciones — futuro
 - ❌ `@capacitor/share`, `@capacitor/camera`, `@capacitor/filesystem`, `@capacitor/toast` — futuro
-- ❌ `scroll-snap` para Kanban en móvil — descartado
 - ❌ Implementación backend de push (la hace el compañero)
 - ❌ Firma de APK / provisioning profiles iOS — proceso de deployment, no spec de código
 - ❌ Firebase config (google-services.json, GoogleService-Info.plist) — requiere cuenta Firebase del equipo
