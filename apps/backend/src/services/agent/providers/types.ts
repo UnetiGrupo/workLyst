@@ -25,6 +25,9 @@ export interface ToolCall {
   id: string;
   name: string;
   arguments: Record<string, any>;
+  // thoughtSignature de Gemini 3.x (modelos con thinking). Requiere preservar
+  // el signature original del modelo al reenviar functionCall en el historial.
+  thoughtSignature?: string;
 }
 
 // Consumo de tokens informado por el proveedor (opcional en la v1).

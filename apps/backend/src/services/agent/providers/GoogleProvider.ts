@@ -51,6 +51,8 @@ export class GoogleProvider implements LLMProvider {
         id: part.functionCall?.id || `call_${Date.now()}_${index}`,
         name: part.functionCall!.name!,
         arguments: (part.functionCall!.args as Record<string, any>) ?? {},
+        // Gemini 3.x requiere thought_signature para functionCall con thinking
+        thoughtSignature: part.thoughtSignature,
       }));
 
     const usage = this.toUsage(response.usageMetadata);
@@ -116,6 +118,8 @@ export class GoogleProvider implements LLMProvider {
               id: part.functionCall.id || `call_${Date.now()}_${toolCalls.length}`,
               name: part.functionCall.name!,
               arguments: (part.functionCall.args as Record<string, any>) ?? {},
+              // Gemini 3.x requiere thought_signature para functionCall con thinking
+              thoughtSignature: part.thoughtSignature,
             },
           ];
         }
@@ -177,9 +181,14 @@ export class GoogleProvider implements LLMProvider {
       }
       if (message.toolCalls) {
         for (const toolCall of message.toolCalls) {
-          parts.push({
+          const part: Part = {
             functionCall: { name: toolCall.name, args: toolCall.arguments },
-          });
+          };
+          // Gemini 3.x requiere thought_signature en functionCall del historial
+          if (toolCall.thoughtSignature) {
+            (part as any).thoughtSignature = toolCall.thoughtSignature;
+          }
+          parts.push(part);
         }
       }
       if (parts.length === 0) continue;
