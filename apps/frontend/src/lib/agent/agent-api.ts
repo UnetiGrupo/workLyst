@@ -205,7 +205,12 @@ async function consumeSseStream(
 				completed = true;
 				break;
 			}
-			buffer += decoder.decode(value, { stream: true });
+			// Se normaliza CRLF a LF sobre el buffer completo: el separador de bloques
+			// debe reconocerse aunque un "\r" y su "\n" lleguen en chunks distintos.
+			buffer = (buffer + decoder.decode(value, { stream: true })).replace(
+				/\r\n/g,
+				"\n",
+			);
 
 			const blocks = buffer.split("\n\n");
 			// El último fragmento puede estar incompleto: se conserva para el siguiente chunk.
@@ -215,7 +220,8 @@ async function consumeSseStream(
 			}
 		}
 
-		// Bloque final sin separador de cierre.
+		// Bloque final sin separador de cierre (decodificador vaciado).
+		buffer = (buffer + decoder.decode()).replace(/\r\n/g, "\n");
 		if (buffer.trim().length > 0) dispatch(buffer);
 		completed = true;
 	} finally {

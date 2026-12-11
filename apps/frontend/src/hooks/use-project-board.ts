@@ -8,6 +8,7 @@ import {
 	useState,
 } from "react";
 
+import { subscribeAgentDataChanged } from "#/lib/agent/agent-data-events";
 import { type TasksService, tasksService, toTasksError } from "#/lib/tasks/api";
 import { buildKanbanColumns, STATUS_KEY_TO_LABEL } from "#/lib/tasks/mappers";
 import type {
@@ -135,6 +136,9 @@ export function useProjectBoard(
 		loadedProjectRef.current = projectId;
 		void reload();
 	}, [reload, projectId]);
+
+	// El agente modificó tareas o proyectos: se recarga el tablero.
+	useEffect(() => subscribeAgentDataChanged(() => void reload()), [reload]);
 
 	// Al desmontar se limpia el temporizador del toast pendiente.
 	useEffect(() => {

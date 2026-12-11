@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { subscribeAgentDataChanged } from "#/lib/agent/agent-data-events";
 import { filterProjects } from "#/lib/projects/project-filters";
 import { canSubmitProjectForm } from "#/lib/projects/project-form";
 import {
@@ -139,6 +140,9 @@ export function useProjects(
 		loadedRef.current = true;
 		void load();
 	}, [load]);
+
+	// El agente modificó proyectos: refresco silencioso del listado.
+	useEffect(() => subscribeAgentDataChanged(() => void refresh()), [refresh]);
 
 	const visibleProjects = useMemo(
 		() => filterProjects(projects, filters),

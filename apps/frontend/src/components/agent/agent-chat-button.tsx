@@ -1,6 +1,10 @@
 import { Bot, Loader2, MessageCircle, Send, User, X } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { type AgentMessage, agentApi } from "#/lib/agent/agent-api";
+import {
+	hasDataMutation,
+	notifyAgentDataChanged,
+} from "#/lib/agent/agent-data-events";
 
 /** Paso individual del timeline de progreso del agente. */
 interface AgentStep {
@@ -115,13 +119,21 @@ export function AgentChatButton() {
 		}
 	}, [isOpen]);
 
-	// Al abrir el chat con una sesión activa, se recupera el historial persistido
-	// para no perder el hilo de la conversación durante la sesión.
+	// Referencia a la sesión vigente: permite leerla al abrir el chat sin que
+	// su cambio (que ocurre al responder el agente) dispare una recarga.
+	const sessionIdRef = useRef<string | null>(null);
+	sessionIdRef.current = sessionId;
+
+	// Al ABRIR el chat con una sesión activa se recupera el historial persistido.
+	// Solo depende de isOpen: si dependiera de sessionId, cada respuesta del agente
+	// (que actualiza la sesión) sobrescribiría los mensajes locales recién enviados.
 	useEffect(() => {
-		if (!isOpen || !sessionId) return;
+		if (!isOpen) return;
+		const currentSessionId = sessionIdRef.current;
+		if (!currentSessionId) return;
 		let cancelled = false;
 		agentApi
-			.listSessionMessages(sessionId)
+			.listSessionMessages(currentSessionId)
 			.then((history) => {
 				if (!cancelled) setMessages(history);
 			})
@@ -131,7 +143,7 @@ export function AgentChatButton() {
 		return () => {
 			cancelled = true;
 		};
-	}, [isOpen, sessionId]);
+	}, [isOpen]);
 
 	const handleSend = async (e: FormEvent) => {
 		e.preventDefault();
@@ -155,6 +167,8 @@ export function AgentChatButton() {
 		// Sesión activa: se actualiza con el evento meta (el closure no ve los setState).
 		let activeSessionId = sessionId;
 		let receivedToken = false;
+		// Una tool ya ejecutada no se reintenta: repetir el envío duplicaría la acción.
+		let toolStarted = false;
 
 		const pushAgentMessage = (content: string, provider?: string) => {
 			const agentMessage: AgentMessage = {
@@ -182,6 +196,7 @@ export function AgentChatButton() {
 				},
 				onTool: (name, status, args) => {
 					if (status === "start") {
+						toolStarted = true;
 						// Progreso secuencial: cancelar cualquier transición "done"
 						// pendiente antes de registrar la nueva tool.
 						pendingTimeouts.current.forEach(clearTimeout);
@@ -269,6 +284,10 @@ export function AgentChatButton() {
 					// 'full' o 'fastpath'.
 					setBasicMode(done.mode === "basic");
 					pushAgentMessage(done.reply, done.provider);
+					// Si el agente modificó datos, las vistas que los muestran se recargan.
+					if (hasDataMutation(done.toolCallsUsed)) {
+						notifyAgentDataChanged();
+					}
 				},
 			});
 		} catch {
@@ -284,8 +303,9 @@ export function AgentChatButton() {
 				}
 				return updated;
 			});
-			// Si el stream falló antes del primer token, un único reintento con /chat.
-			if (!receivedToken) {
+			// Si el stream falló antes del primer token y sin ejecutar tools, un único
+			// reintento con /chat. Con tools ya ejecutadas no se reintenta (duplicaría datos).
+			if (!receivedToken && !toolStarted) {
 				try {
 					const response = await agentApi.sendMessage(
 						text,
@@ -294,6 +314,10 @@ export function AgentChatButton() {
 					setSessionId(response.sessionId);
 					setBasicMode(response.mode === "basic");
 					pushAgentMessage(response.reply, response.provider);
+					// Refrescar UI si el fallback también modificó datos
+					if (hasDataMutation(response.toolCallsUsed)) {
+						notifyAgentDataChanged();
+					}
 				} catch {
 					pushAgentMessage(
 						"Lo siento, hubo un error al procesar tu mensaje. Inténtalo de nuevo.",
