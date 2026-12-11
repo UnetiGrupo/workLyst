@@ -1,5 +1,5 @@
 import { createFileRoute, Navigate } from "@tanstack/react-router";
-import { AlertTriangle, Plus, Users } from "lucide-react";
+import { AlertTriangle, Users } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "#/components/common/button";
@@ -137,28 +137,30 @@ export function GroupsView() {
 
 	return (
 		<div className="mx-auto w-full max-w-7xl px-4 py-4 font-display text-worklyst-text md:px-6 lg:px-8">
-			<header className="flex items-start justify-between gap-4">
+			<header className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between md:gap-4">
 				<div className="flex flex-col gap-1">
 					<h1 className="anim-fade-up text-2xl font-bold tracking-tight text-worklyst-text">
 						Grupos
 					</h1>
 					<p
 						style={{ animationDelay: "50ms" }}
-						className="anim-fade-up text-xs font-normal text-worklyst-text-sub"
+						className="anim-fade-up hidden text-xs font-normal text-worklyst-text-sub md:block"
 					>
 						Organiza tus proyectos en grupos y colabora con tu equipo.
 					</p>
 				</div>
-				<div className="flex items-center gap-3">
-					<SearchBar
-						searchQuery={searchQuery}
-						setSearchQuery={setSearchQuery}
-						placeholder="Buscar grupos..."
-						className="h-10 w-96"
-					/>
+				<div className="flex w-full items-center gap-3 md:w-auto">
+					<div className="min-w-0 flex-1 md:flex-none">
+						<SearchBar
+							searchQuery={searchQuery}
+							setSearchQuery={setSearchQuery}
+							placeholder="Buscar grupos..."
+							className="h-10 w-full md:w-96"
+						/>
+					</div>
 					<Button
 						onClick={openModal}
-						className="h-10 bg-primary-600 hover:bg-primary-700"
+						className="h-10 shrink-0 bg-primary-600 hover:bg-primary-700"
 					>
 						Nuevo grupo
 					</Button>
@@ -190,16 +192,6 @@ export function GroupsView() {
 					</div>
 				)}
 			</div>
-
-			{/* Botón flotante de creación (solo móvil) */}
-			<button
-				type="button"
-				onClick={openModal}
-				className="fixed right-5 bottom-24 z-40 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary-600 text-white shadow-lg shadow-primary-600/30 transition-all hover:bg-primary-700 active:scale-95 md:hidden"
-				aria-label="Crear Grupo"
-			>
-				<Plus size={28} />
-			</button>
 
 			<GroupFormModal
 				open={modalOpen}
