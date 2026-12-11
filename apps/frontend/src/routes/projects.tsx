@@ -4,7 +4,7 @@ import {
 	Outlet,
 	useMatches,
 } from "@tanstack/react-router";
-import { AlertTriangle, FolderOpen, SearchX } from "lucide-react";
+import { AlertTriangle, FolderOpen, Plus, SearchX } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useMemo, useRef } from "react";
 
@@ -274,37 +274,48 @@ export function ProjectsView() {
 
 	return (
 		<div className="mx-auto w-full max-w-7xl px-4 py-4 font-display text-worklyst-text md:px-6 lg:px-8">
-			<header className="flex items-start justify-between gap-4">
+			<header className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between md:gap-4">
 				<div className="flex flex-col gap-1">
 					<h1 className="anim-fade-up text-2xl font-bold tracking-tight text-worklyst-text">
 						Proyectos
 					</h1>
 					<p
 						style={{ animationDelay: "50ms" }}
-						className="anim-fade-up text-xs font-normal text-worklyst-text-sub"
+						className="anim-fade-up hidden text-xs font-normal text-worklyst-text-sub md:block"
 					>
 						Crea, organiza y da seguimiento al trabajo de tu equipo.
 					</p>
 				</div>
-				<div className="flex items-center gap-3">
-					<SearchBar
-						searchQuery={filters.search}
-						setSearchQuery={setSearch}
-						placeholder="Buscar proyectos..."
-						className="h-10 w-96"
-					/>
+				<div className="flex w-full items-center gap-3 md:w-auto">
+					<div className="min-w-0 flex-1 md:flex-none">
+						<SearchBar
+							searchQuery={filters.search}
+							setSearchQuery={setSearch}
+							placeholder="Buscar proyectos..."
+							className="h-10 w-full md:w-96"
+						/>
+					</div>
 					<Button
 						onClick={handleOpenCreate}
-						className="h-10 bg-primary-600 hover:bg-primary-700"
+						className="hidden h-10 bg-primary-600 hover:bg-primary-700 md:inline-flex"
 					>
 						Nuevo proyecto
 					</Button>
 				</div>
 			</header>
 
+			<button
+				type="button"
+				onClick={handleOpenCreate}
+				aria-label="Crear proyecto"
+				className="fixed right-4 bottom-20 z-40 flex size-14 cursor-pointer items-center justify-center rounded-full bg-primary-600 text-white shadow-lg transition-all hover:bg-primary-700 active:scale-95 md:hidden"
+			>
+				<Plus className="size-6" strokeWidth={2} />
+			</button>
+
 			<section className="mt-6 flex flex-col gap-4">
-				<div className="flex items-center justify-between">
-					<div className="flex items-center gap-2">
+				<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+					<div className="flex flex-wrap items-center gap-2">
 						{filterPills.map((pill) => {
 							const isActive = filters.status === pill.value;
 							const count = projectCounts[pill.value];
@@ -325,14 +336,14 @@ export function ProjectsView() {
 					<div
 						role="tablist"
 						aria-label="Vista de proyectos"
-						className="flex items-center gap-1 border-b border-worklyst-border"
+						className="flex w-full items-center gap-1 border-b border-worklyst-border md:w-auto"
 					>
 						<button
 							type="button"
 							role="tab"
 							aria-selected={viewMode === "grid"}
 							onClick={() => setViewMode("grid")}
-							className={`relative px-3 py-2 text-xs transition-colors ${
+							className={`relative flex-1 px-3 py-2 text-xs transition-colors md:flex-none ${
 								viewMode === "grid"
 									? "font-semibold text-primary-600"
 									: "font-medium text-worklyst-text-sub hover:text-worklyst-text"
@@ -352,7 +363,7 @@ export function ProjectsView() {
 							role="tab"
 							aria-selected={viewMode === "list"}
 							onClick={() => setViewMode("list")}
-							className={`relative px-3 py-2 text-xs transition-colors ${
+							className={`relative flex-1 px-3 py-2 text-xs transition-colors md:flex-none ${
 								viewMode === "list"
 									? "font-semibold text-primary-600"
 									: "font-medium text-worklyst-text-sub hover:text-worklyst-text"
