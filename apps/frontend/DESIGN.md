@@ -1,97 +1,105 @@
-# DESIGN.md — Sistema de Diseño (Worklyst)
-
-## 🎨 Paleta de Colores
-
-### 1. Escala Primaria (`primary`)
-
-| Nombre          | Token / Clave | Valor Hex | Uso Principal                                                              |
-| :-------------- | :------------ | :-------- | :------------------------------------------------------------------------- |
-| **Primary 50**  | `primary/50`  | `#EFF6FF` | Fondos de tags informativos, estados suaves, hover de botones secundarios. |
-| **Primary 100** | `primary/100` | `#DBEAFE` | Bordes activos de inputs y fondos de alertas primarias.                    |
-| **Primary 200** | `primary/200` | `#BFDBFE` | Elementos decorativos secundarios y líneas de enfoque.                     |
-| **Primary 300** | `primary/300` | `#93C5FD` | Estados desactivados con tinte de marca.                                   |
-| **Primary 400** | `primary/400` | `#60A5FA` | Iconos secundarios activos y elementos gráficos.                           |
-| **Primary 500** | `primary/500` | `#3B82F6` | Elementos de interfaz activos, toggles y checkboxes.                       |
-| **Primary 600** | `primary/600` | `#2563EB` | **Color Primario de Marca**. Botones principales, enlaces y tabs activas.  |
-| **Primary 700** | `primary/700` | `#1D4ED8` | Estado `:hover` o `:active` para botones principales en interfaz móvil.    |
-| **Primary 800** | `primary/800` | `#1E40AF` | Texto sobre fondos muy claros de tinte azul.                               |
-| **Primary 900** | `primary/900` | `#1E3A8A` | Textos de alto contraste con tinte de marca.                               |
-| **Primary 950** | `primary/950` | `#172554` | Fondos oscuros de alto contraste o modales nocturnos.                      |
-
+---
+name: Worklyst
+description: Sistema visual claro y sereno para organizar proyectos y tareas.
+colors:
+  primary-500: "#3B82F6"
+  primary-600: "#2563EB"
+  primary-700: "#1D4ED8"
+  page: "#F9FAFB"
+  canvas: "#F0F2F5"
+  surface: "#FFFFFF"
+  text: "#090D16"
+  text-sub: "#64748B"
+  border: "#E2E8F0"
+  success: "#22C55E"
+  danger: "#EF4444"
+typography:
+  display:
+    fontFamily: "Plus Jakarta Sans, system-ui, sans-serif"
+    fontSize: "24px"
+    fontWeight: 700
+  body:
+    fontFamily: "Plus Jakarta Sans, system-ui, sans-serif"
+    fontSize: "14px"
+    fontWeight: 400
+  label:
+    fontFamily: "Plus Jakarta Sans, system-ui, sans-serif"
+    fontSize: "12px"
+    fontWeight: 500
+rounded:
+  md: "6px"
+  lg: "8px"
+  xl: "12px"
+  2xl: "16px"
+  pill: "9999px"
+spacing:
+  md: "12px"
+  lg: "16px"
+  xl: "24px"
 ---
 
-### 2. Base e Interfaz (`Worklyst`)
+# Sistema de diseño: Worklyst
 
-| Nombre                    | Token / Clave                   | Valor Hex | Uso Principal                                                                |
-| :------------------------ | :------------------------------ | :-------- | :--------------------------------------------------------------------------- |
-| **Fondo Base**            | `Worklyst/Fondo`                | `#F9FAFB` | Fondo principal de la aplicación para vistas y pantallas completas.          |
-| **Superficie Blanco**     | `Worklyst/Superficie-Blanco`    | `#FFFFFF` | Tarjetas (Cards), modales, menús flotantes e inputs.                         |
-| **Texto Principal**       | `Worklyst/Texto-Principal`      | `#090D16` | Encabezados (H1, H2), títulos de tareas y texto con máxima legibilidad.      |
-| **Gris Bordes**           | `Worklyst/Gris-Bordes`          | `#E2E8F0` | Divisores, líneas de separación y bordes inactivos de inputs/tarjetas.       |
-| **Gris Texto Secundario** | `Worklyst/Gris-TextoSecundario` | `#64748B` | Subtítulos, horas de mensajes, placeholders y metadatos.                     |
-| **Fondo Tiza**            | `Worklyst/Fondo-tiza`           | `#F0F2F5` | Fondo neutro alternativo para contenedores anidados o secciones secundarias. |
-| **Tiza**                  | `Worklyst/Tiza`                 | `#F7F9FA` | Variación tiza ultra suave para sombras internas o superficies sobrias.      |
+## Overview
 
----
+**Norte creativo: «Espacio de trabajo claro».**
 
-## 🔤 Fuentes
+Worklyst organiza proyectos y tareas sin ruido visual. Jerarquía, estados y color informan; la decoración no compite con el trabajo.
 
-| Fuente | Uso | CSS Variable |
-| :----- | :-- | :----------- |
-| **Plus Jakarta Sans** | UI general, títulos, cuerpo de texto | `--font-display` |
-| **JetBrains Mono** | Código, datos técnicos, monospace | `--font-mono` |
+**Rasgos:** claridad, calma y familiaridad.
 
-```css
-@font-face {
-  font-family: "JetBrains Mono";
-  src: url("/fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2");
-  font-weight: 100 800;
-  font-style: normal;
-  font-display: swap;
-}
+## Colors
 
-@font-face {
-  font-family: "Plus Jakarta Sans";
-  src: url("/fonts/plus-jakarta-sans-latin-wght-normal.woff2") format("woff2");
-  font-weight: 200 800;
-  font-style: normal;
-  font-display: swap;
-}
-```
+Azul confiable sobre neutros fríos.
 
-## 🛠️ Configuración para Tailwind CSS (`tailwind.config.js`)
+### Primary
+- Azul para acciones, enlaces, foco y progreso; tonos claros suavizan estados y tonos profundos indican hover.
 
-```javascript
-module.exports = {
-  theme: {
-    extend: {
-      colors: {
-        primary: {
-          50: "#EFF6FF",
-          100: "#DBEAFE",
-          200: "#BFDBFE",
-          300: "#93C5FD",
-          400: "#60A5FA",
-          500: "#3B82F6",
-          600: "#2563EB",
-          700: "#1D4ED8",
-          800: "#1E40AF",
-          900: "#1E3A8A",
-          950: "#172554",
-        },
-        worklyst: {
-          bg: "#F9FAFB",
-          surface: "#FFFFFF",
-          "text-main": "#090D16",
-          "text-sub": "#64748B",
-          border: "#E2E8F0",
-          tiza: {
-            bg: "#F0F2F5",
-            DEFAULT: "#F7F9FA",
-          },
-        },
-      },
-    },
-  },
-};
-```
+### Neutral
+- Neutros para fondos, superficies, texto y bordes; verde para éxito y rojo para errores o acciones destructivas.
+
+## Typography
+
+Plus Jakarta Sans para interfaz y JetBrains Mono para código. Títulos de 24 px, cuerpo de 14 px y etiquetas de 10–12 px.
+
+## Layout
+ 
+Mobile-first: lateral en escritorio, inferior en móvil. Contenido hasta 1280 px; listados y tablero ganan densidad en pantallas amplias.
+
+Espaciado compacto (4–24 px), con más aire entre secciones. En Kanban, no estires columnas vacías para igualar la más alta.
+
+## Elevation & Depth
+
+Bordes para ordenar; sombras sutiles en tarjetas y mayores en menús y diálogos.
+
+## Shapes
+
+Esquinas de 6–8 px en controles, 12 px en tarjetas y 16 px en paneles; píldoras para filtros y estados.
+
+## Components
+
+### Botones
+- **Principal:** azul; hover oscuro y pulsación comprimida. **Secundario:** blanco con borde.
+
+### Campos
+- Blanco, borde; esquinas de 8 px, foco azul y errores rojos.
+
+### Tarjetas y contenedores
+- Blanco, borde, esquinas de 12 px y elevación discreta al pasar el cursor.
+
+### Etiquetas y estados
+- Texto y fondo tintados según el significado; no dependas solo del color.
+
+### Navegación
+- Lateral blanca y estados activos azules; barra inferior en móvil.
+
+### Diálogos
+- Panel blanco, esquinas de 12 px y sombra elevada; cierre con Escape y retorno de foco.
+
+## Do's and Don'ts
+
+### Do:
+- **Do:** reserva el azul para acciones y respeta `prefers-reduced-motion`.
+
+### Don't:
+- **Don't:** depender solo del color ni abusar de sombras.
