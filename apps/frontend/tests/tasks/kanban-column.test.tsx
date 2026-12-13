@@ -59,8 +59,13 @@ function renderColumn(
 	column: KanbanColumnType,
 	onMoveTask: Mock = vi.fn().mockResolvedValue(undefined),
 ) {
+	const onOpenDetails = vi.fn();
 	const { container } = render(
-		<KanbanColumn column={column} onMoveTask={onMoveTask} />,
+		<KanbanColumn
+			column={column}
+			onOpenDetails={onOpenDetails}
+			onMoveTask={onMoveTask}
+		/>,
 	);
 	const section = container.querySelector<HTMLElement>(
 		'[data-testid="kanban-column"]',
@@ -68,7 +73,7 @@ function renderColumn(
 	if (!section) {
 		throw new Error("KanbanColumn no se renderizó");
 	}
-	return { section, onMoveTask };
+	return { section, onMoveTask, onOpenDetails };
 }
 
 describe("KanbanColumn", () => {
@@ -78,6 +83,27 @@ describe("KanbanColumn", () => {
 		expect(screen.getByText("Pendiente")).toBeTruthy();
 		expect(screen.getByTestId("column-count").textContent).toBe("1");
 		expect(screen.getByTestId("task-card")).toBeTruthy();
+		expect(screen.queryByTestId("column-empty-state")).toBeNull();
+	});
+
+	it("shows a drop hint when a task column is empty", () => {
+		const { section } = renderColumn(makeColumn("in_progress"));
+
+		expect(screen.getByTestId("column-empty-state").textContent).toBe(
+			"Suelta una tarea aquí",
+		);
+		expect(section.dataset.empty).toBe("true");
+		expect(section.className).toContain("min-h-52");
+	});
+
+	it("shows a non-droppable empty message for overdue tasks", () => {
+		const { section } = renderColumn(makeColumn("overdue"));
+
+		expect(screen.getByTestId("column-empty-state").textContent).toBe(
+			"Sin tareas vencidas",
+		);
+		expect(section.className).toContain("min-h-40");
+		expect(section.className).not.toContain("min-h-52");
 	});
 
 	it("marks a valid column as a drop target during the drag", () => {

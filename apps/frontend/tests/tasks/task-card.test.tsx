@@ -43,11 +43,13 @@ function renderCard(
 	overrides: { task?: Partial<Task>; canDrag?: boolean } = {},
 ) {
 	const onMoveTask: Mock = vi.fn().mockResolvedValue(undefined);
+	const onOpenDetails: Mock = vi.fn();
 	const { container } = render(
 		<TaskCard
 			task={makeTask(overrides.task)}
 			columnColor="#94A3B8"
 			canDrag={overrides.canDrag ?? true}
+			onOpenDetails={onOpenDetails}
 			onMoveTask={onMoveTask}
 		/>,
 	);
@@ -55,7 +57,7 @@ function renderCard(
 	if (!card) {
 		throw new Error("TaskCard no se renderizó");
 	}
-	return { card, onMoveTask };
+	return { card, onMoveTask, onOpenDetails };
 }
 
 afterEach(() => {
@@ -73,6 +75,28 @@ describe("TaskCard", () => {
 		expect(card.dataset.taskId).toBe("t1");
 		expect(card.dataset.status).toBe("pending");
 		expect(card.getAttribute("draggable")).toBe("true");
+	});
+
+	it("opens task details by click and keyboard", () => {
+		const { card, onOpenDetails } = renderCard();
+
+		fireEvent.click(card);
+		expect(onOpenDetails).toHaveBeenLastCalledWith(
+			expect.objectContaining({ id: "t1" }),
+		);
+
+		fireEvent.keyDown(card, { key: "Enter" });
+		expect(onOpenDetails).toHaveBeenCalledTimes(2);
+	});
+
+	it("does not mistake a drag for a click", () => {
+		const { card, onOpenDetails } = renderCard();
+
+		fireEvent.dragStart(card, { dataTransfer: makeDataTransfer() });
+		fireEvent.dragEnd(card);
+		fireEvent.click(card);
+
+		expect(onOpenDetails).not.toHaveBeenCalled();
 	});
 
 	it("hides the due date when the task has none", () => {

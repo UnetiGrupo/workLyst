@@ -20,6 +20,7 @@ import type { Task, TaskStatusKey } from "#/lib/tasks/types";
 
 interface MobileTaskBoardProps {
 	tasks: Task[];
+	onOpenDetails: (task: Task) => void;
 	onMoveTask: (
 		taskId: string,
 		fromStatus: TaskStatusKey,
@@ -27,7 +28,11 @@ interface MobileTaskBoardProps {
 	) => Promise<void>;
 }
 
-export function MobileTaskBoard({ tasks, onMoveTask }: MobileTaskBoardProps) {
+export function MobileTaskBoard({
+	tasks,
+	onOpenDetails,
+	onMoveTask,
+}: MobileTaskBoardProps) {
 	const [activeTab, setActiveTab] = useState<MobileBoardTabKey>("pending");
 	const groups = useMemo(() => groupTasksByMobileTab(tasks), [tasks]);
 	const visibleTasks = groups[activeTab];
@@ -99,6 +104,7 @@ export function MobileTaskBoard({ tasks, onMoveTask }: MobileTaskBoardProps) {
 									task={task}
 									columnColor={DEFAULT_STATUS_COLORS[task.statusKey]}
 									canDrag={false}
+									onOpenDetails={onOpenDetails}
 									onMoveTask={onMoveTask}
 								/>
 							</SwipeableTaskCard>

@@ -12,6 +12,7 @@ type ServiceDouble = TasksService & {
 	getProjectDetail: Mock;
 	listTasks: Mock;
 	createTask: Mock;
+	updateTask: Mock;
 	updateTaskStatus: Mock;
 };
 
@@ -55,6 +56,7 @@ function makeService(): ServiceDouble {
 		getProjectDetail: vi.fn().mockResolvedValue(makeProjectDetail()),
 		listTasks: vi.fn().mockResolvedValue([]),
 		createTask: vi.fn().mockResolvedValue(makeTask()),
+		updateTask: vi.fn().mockResolvedValue(makeTask()),
 		updateTaskStatus: vi.fn().mockResolvedValue(makeTask()),
 	};
 }
@@ -114,6 +116,63 @@ describe("useProjectBoard load", () => {
 		expect(inProgress.tasks.map((task) => task.id)).toEqual(["b"]);
 		expect(completed.tasks.map((task) => task.id)).toEqual(["c"]);
 		expect(overdue.tasks).toEqual([]);
+	});
+
+	it("updates task details and resolves the assigned member name", async () => {
+		const service = makeService();
+		service.listTasks.mockResolvedValue([makeTask()]);
+		service.getProjectDetail.mockResolvedValue(
+			makeProjectDetail({
+				miembros: [
+					{
+						id: "u1",
+						nombre: "Ada Lovelace",
+						email: "ada@example.com",
+						rol: "member",
+						fechaUnion: "2026-06-01",
+					},
+				],
+			}),
+		);
+		service.updateTask.mockResolvedValue(
+			makeTask({
+				title: "Tarea editada",
+				statusKey: "completed",
+				statusLabel: "Completada",
+				assignedTo: "u1",
+				assignedToName: null,
+			}),
+		);
+		const { result } = renderHook(() => useProjectBoard("p1", service));
+		await waitFor(() => expect(result.current.boardStatus).toBe("ready"));
+
+		const values = {
+			title: "Tarea editada",
+			description: "Descripción actualizada",
+			statusKey: "completed" as const,
+			assignedTo: "u1",
+			dueDate: "2026-07-01",
+		};
+		await act(async () => {
+			await result.current.updateTask("t1", values);
+		});
+
+		expect(service.updateTask).toHaveBeenCalledWith("t1", values);
+		expect(result.current.tasks[0]).toMatchObject({
+			title: "Tarea editada",
+			statusKey: "completed",
+			assignedToName: "Ada Lovelace",
+		});
+		expect(result.current.taskUpdateFeedback).toEqual({
+			taskId: "t1",
+			status: "success",
+			message: "Cambios guardados.",
+		});
+
+		act(() => {
+			result.current.clearTaskUpdateFeedback();
+		});
+		expect(result.current.taskUpdateFeedback).toBeNull();
 	});
 
 	it("requests the board once under StrictMode", async () => {

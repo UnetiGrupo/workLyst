@@ -11,11 +11,17 @@ import {
 import { subscribeAgentDataChanged } from "#/lib/agent/agent-data-events";
 import { type TasksService, tasksService, toTasksError } from "#/lib/tasks/api";
 import { buildKanbanColumns, STATUS_KEY_TO_LABEL } from "#/lib/tasks/mappers";
+import {
+	type TaskEditorDraft,
+	toUpdateTaskInput,
+} from "#/lib/tasks/task-editor";
 import type {
 	KanbanColumn,
 	ProjectDetail,
 	Task,
 	TaskStatusKey,
+	TaskUpdateFeedback,
+	UpdateTaskInput,
 } from "#/lib/tasks/types";
 
 export type BoardStatus = "loading" | "ready" | "error";
@@ -45,6 +51,10 @@ export interface UseProjectBoardResult {
 		description?: string,
 		assignedTo?: string,
 	) => Promise<void>;
+	/** Actualiza los campos editables de una tarea existente. */
+	updateTask: (taskId: string, draft: TaskEditorDraft) => Promise<void>;
+	taskUpdateFeedback: TaskUpdateFeedback | null;
+	clearTaskUpdateFeedback: () => void;
 	/**
 	 * Mover una tarea a otra columna con UI optimista: actualiza al instante,
 	 * revierte y avisa con un toast si el backend falla.
@@ -87,6 +97,8 @@ export function useProjectBoard(
 	const [activeFormColumn, setActiveFormColumn] =
 		useState<TaskStatusKey | null>(null);
 	const [toast, setToast] = useState<BoardToast | null>(null);
+	const [taskUpdateFeedback, setTaskUpdateFeedback] =
+		useState<TaskUpdateFeedback | null>(null);
 
 	// Contador de peticiones: solo la última puede escribir el estado.
 	const requestIdRef = useRef(0);
@@ -248,6 +260,62 @@ export function useProjectBoard(
 		[projectId, service, showToast],
 	);
 
+	const clearTaskUpdateFeedback = useCallback(() => {
+		setTaskUpdateFeedback(null);
+	}, []);
+
+	const updateTask = useCallback(
+		async (taskId: string, draft: TaskEditorDraft): Promise<void> => {
+			setTaskUpdateFeedback({
+				taskId,
+				status: "pending",
+				message: null,
+			});
+			const currentTask = tasksRef.current.find((task) => task.id === taskId);
+			if (!currentTask) {
+				setTaskUpdateFeedback({
+					taskId,
+					status: "error",
+					message: "No encontramos esta tarea en el proyecto.",
+				});
+				return;
+			}
+
+			try {
+				const values: UpdateTaskInput = toUpdateTaskInput(draft);
+				const updated = await service.updateTask(taskId, values);
+				const confirmedTask: Task = {
+					...updated,
+					assignedToName: resolveAssigneeName(
+						updated.assignedTo,
+						updated.assignedToName,
+						projectRef.current?.miembros,
+					),
+					statusColor: updated.statusColor ?? currentTask.statusColor,
+				};
+
+				setTasks((previous) =>
+					previous.map((task) => (task.id === taskId ? confirmedTask : task)),
+				);
+				setTaskUpdateFeedback({
+					taskId,
+					status: "success",
+					message: "Cambios guardados.",
+				});
+			} catch (error) {
+				setTaskUpdateFeedback({
+					taskId,
+					status: "error",
+					message:
+						error instanceof Error
+							? error.message
+							: "No pudimos guardar los cambios. Inténtalo de nuevo.",
+				});
+			}
+		},
+		[service],
+	);
+
 	const moveTask = useCallback(
 		async (
 			taskId: string,
@@ -326,6 +394,9 @@ export function useProjectBoard(
 		openCreateForm,
 		closeCreateForm,
 		createTask,
+		updateTask,
+		taskUpdateFeedback,
+		clearTaskUpdateFeedback,
 		moveTask,
 		toast,
 		dismissToast,

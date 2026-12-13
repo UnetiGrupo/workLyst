@@ -16,6 +16,7 @@ import {
 	type Task,
 	type TaskStatusKey,
 	TasksError,
+	type UpdateTaskInput,
 } from "#/lib/tasks/types";
 
 /** Operaciones de tareas que consumen la vista y el hook. */
@@ -28,6 +29,7 @@ export interface TasksService {
 		description?: string,
 		assignedTo?: string,
 	): Promise<Task>;
+	updateTask(taskId: string, values: UpdateTaskInput): Promise<Task>;
 	updateTaskStatus(taskId: string, statusKey: TaskStatusKey): Promise<Task>;
 }
 
@@ -168,6 +170,25 @@ export const tasksService: TasksService = {
 				mensaje: string;
 				tarea: BackendTask;
 			}>(`/api/tasks/${taskId}`, { estado: statusLabel });
+			const tarea = BackendTaskSchema.parse(response.data.tarea);
+			return mapBackendTask(tarea);
+		} catch (error) {
+			throw toTasksError(error);
+		}
+	},
+
+	async updateTask(taskId: string, values: UpdateTaskInput): Promise<Task> {
+		try {
+			const response = await api.put<{
+				mensaje: string;
+				tarea: BackendTask;
+			}>(`/api/tasks/${taskId}`, {
+				titulo: values.title,
+				descripcion: values.description,
+				estado: STATUS_KEY_TO_LABEL[values.statusKey],
+				asignado_a: values.assignedTo,
+				fecha_limite: values.dueDate,
+			});
 			const tarea = BackendTaskSchema.parse(response.data.tarea);
 			return mapBackendTask(tarea);
 		} catch (error) {

@@ -34,12 +34,14 @@ function makeTask(overrides: Partial<Task>): Task {
 describe("MobileTaskBoard", () => {
 	it("muestra las tareas del tab activo y cambia de tab al pulsarlo", async () => {
 		const onMoveTask = vi.fn().mockResolvedValue(undefined);
+		const onOpenDetails = vi.fn();
 		render(
 			<MobileTaskBoard
 				tasks={[
 					makeTask({ id: "t1", title: "Pendiente uno", statusKey: "pending" }),
 					makeTask({ id: "t2", title: "En curso", statusKey: "in_progress" }),
 				]}
+				onOpenDetails={onOpenDetails}
 				onMoveTask={onMoveTask}
 			/>,
 		);
@@ -54,5 +56,9 @@ describe("MobileTaskBoard", () => {
 		await waitFor(() => {
 			expect(screen.queryByText("Pendiente uno")).toBeNull();
 		});
+		fireEvent.click(screen.getByText("En curso"));
+		expect(onOpenDetails).toHaveBeenCalledWith(
+			expect.objectContaining({ id: "t2" }),
+		);
 	});
 });

@@ -22,6 +22,22 @@ export type BackendTask = z.infer<typeof BackendTaskSchema>;
 /** Keys de estado para agrupar las tareas en columnas del tablero. */
 export type TaskStatusKey = "pending" | "in_progress" | "completed" | "overdue";
 
+/** Campos editables por el endpoint existente de actualización de tareas. */
+export interface UpdateTaskInput {
+	title: string;
+	description: string | null;
+	statusKey: TaskStatusKey;
+	assignedTo: string | null;
+	dueDate: string | null;
+}
+
+/** Estado de guardado para el inspector de tareas. */
+export interface TaskUpdateFeedback {
+	taskId: string;
+	status: "pending" | "success" | "error";
+	message: string | null;
+}
+
 /** Tarea en su modelo de UI: campos normalizados en inglés. */
 export interface Task {
 	id: string;

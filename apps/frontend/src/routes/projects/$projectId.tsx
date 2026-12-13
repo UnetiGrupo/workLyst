@@ -8,6 +8,7 @@ import { AvatarGroup } from "#/components/common/avatar";
 import { Button } from "#/components/common/button";
 import { KanbanColumn } from "#/components/tasks/kanban-column";
 import { MobileTaskBoard } from "#/components/tasks/mobile-task-board";
+import { TaskDetailPanel } from "#/components/tasks/task-detail-panel";
 import { TaskFormModal } from "#/components/tasks/task-form-modal";
 import { TaskList } from "#/components/tasks/task-list";
 import { useMobileViewport } from "#/hooks/use-mobile-viewport";
@@ -55,7 +56,7 @@ function BoardHeaderSkeleton() {
 function BoardSkeleton() {
 	const skeletonKeys = ["a", "b", "c", "d"];
 	return (
-		<div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-4">
+		<div className="mt-6 grid grid-cols-1 items-start gap-4 lg:grid-cols-4">
 			{skeletonKeys.map((key) => (
 				<div
 					key={key}
@@ -313,10 +314,14 @@ function ProjectBoardView() {
 		columns,
 		createTask,
 		moveTask,
+		updateTask,
+		taskUpdateFeedback,
+		clearTaskUpdateFeedback,
 		toast,
 	} = useProjectBoard(projectId);
 
 	const [taskModalOpen, setTaskModalOpen] = useState(false);
+	const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
 	const [taskFormError, setTaskFormError] = useState<string | null>(null);
 	const [activeView, setActiveView] = usePersistedTab<ProjectView>(
 		TASKS_VIEW_STORAGE_KEY,
@@ -324,6 +329,19 @@ function ProjectBoardView() {
 		PROJECT_VIEWS,
 	);
 	const isMobile = useMobileViewport();
+	const selectedTask = tasks.find((task) => task.id === selectedTaskId) ?? null;
+	const selectedTaskSaveFeedback =
+		taskUpdateFeedback?.taskId === selectedTaskId ? taskUpdateFeedback : null;
+
+	const openTaskDetails = (task: Task) => {
+		clearTaskUpdateFeedback();
+		setSelectedTaskId(task.id);
+	};
+
+	const closeTaskDetails = () => {
+		clearTaskUpdateFeedback();
+		setSelectedTaskId(null);
+	};
 
 	// La sidebar muestra el nombre del proyecto abierto mientras dure la visita.
 	const setActiveProject = useActiveProjectStore(
@@ -397,17 +415,22 @@ function ProjectBoardView() {
 						</div>
 					) : isMobile ? (
 						<div className="mt-6 pb-28 md:pb-0">
-							<MobileTaskBoard tasks={tasks} onMoveTask={moveTask} />
+							<MobileTaskBoard
+								tasks={tasks}
+								onOpenDetails={openTaskDetails}
+								onMoveTask={moveTask}
+							/>
 						</div>
 					) : (
 						<div
 							data-testid="kanban-board"
-							className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-4"
+							className="mt-6 grid grid-cols-1 items-start gap-4 lg:grid-cols-4"
 						>
 							{columns.map((column) => (
 								<KanbanColumn
 									key={column.key}
 									column={column}
+									onOpenDetails={openTaskDetails}
 									onMoveTask={moveTask}
 								/>
 							))}
@@ -426,6 +449,18 @@ function ProjectBoardView() {
 				>
 					{toast.message}
 				</div>
+			)}
+
+			{project && (
+				<TaskDetailPanel
+					task={selectedTask}
+					projectName={project.nombre}
+					members={project.miembros}
+					saveFeedback={selectedTaskSaveFeedback}
+					onClose={closeTaskDetails}
+					onSave={updateTask}
+					onClearSaveFeedback={clearTaskUpdateFeedback}
+				/>
 			)}
 
 			{project && (
